@@ -2,21 +2,22 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AppProvider } from './AppContext';
 import App from './App';
-import AuthGate from './components/AuthGate';
+import DriveGate from './components/DriveGate';
 import { Toaster } from 'react-hot-toast';
 import './index.css';
 
-// AuthGate sits outside the provider so no data loads before someone signs in.
+// DriveGate sits outside the provider so no data loads before someone signs in.
 // Keying the provider by account resets everything when the account changes.
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <AuthGate>
+    <DriveGate>
       {(account) => (
-        <AppProvider key={account?.user.id ?? 'local'} user={account?.user} onSignOut={account?.signOut}>
+        <AppProvider key={account?.user?.id ?? 'local'} user={account?.user} onSignOut={account?.signOut}
+          drive={account?.drive} switchToDrive={account?.switchToDrive}>
           <App />
         </AppProvider>
       )}
-    </AuthGate>
+    </DriveGate>
     <Toaster
       position="bottom-center"
       containerStyle={{

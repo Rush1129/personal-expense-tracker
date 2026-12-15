@@ -17,7 +17,7 @@ import Logo from './Logo';
 // Shows the sign-in screen until someone is signed in on this device, then opens
 // that account's data. `children` is a function given { user, signOut }, or null
 // in offline-only mode (no Supabase, no accounts).
-export default function AuthGate({ children }) {
+export default function AuthGate({ children, onBack }) {
   const [user, setUser] = useState(startupUser);
   const [openFor, setOpenFor] = useState(null);
   const userId = user?.id ?? null;
@@ -57,7 +57,7 @@ export default function AuthGate({ children }) {
   }, [user]);
 
   if (!authEnabled) return children(null);
-  if (!user) return <SignInScreen />;
+  if (!user) return <SignInScreen onBack={onBack} />;
   if (openFor !== user.id) return null;
   return children({ user, signOut });
 }
@@ -83,7 +83,7 @@ const field = (error) =>
 const input =
   'flex-1 min-w-0 h-full bg-transparent text-[17px] font-medium placeholder:text-muted focus:outline-none';
 
-function SignInScreen() {
+function SignInScreen({ onBack }) {
   const [creating, setCreating] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -138,14 +138,15 @@ function SignInScreen() {
   return (
     <div className="min-h-dvh bg-bg text-ink flex flex-col px-5 safe-top">
       <main className="flex-1 w-full max-w-sm mx-auto flex flex-col justify-center py-12 slide-up">
+        {onBack && <button className="mb-5 text-left font-semibold underline" onClick={onBack}>Back to Google Drive</button>}
         <Logo size={64} />
         <h1 className="mt-6 text-[28px] font-bold tracking-[-0.03em]">
           {creating ? 'Create your account' : 'Welcome to SpendWise'}
         </h1>
         <p className="mt-1.5 text-[15px] text-muted">
           {creating
-            ? 'Use the email you were invited with. Only you can see your entries.'
-            : 'Sign in to see your entries.'}
+            ? 'Use the email you were invited with. Entries sync to the original Supabase database.'
+            : 'Sign in to track income and expenses, review monthly reports and export your entries.'}
         </p>
 
         <button
@@ -247,12 +248,13 @@ function SignInScreen() {
               </button>
             ))}
         </div>
+        <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="mt-6 text-sm text-muted underline underline-offset-4">Privacy policy</a>
       </main>
     </div>
   );
 }
 
-function GoogleMark() {
+export function GoogleMark() {
   return (
     <svg viewBox="0 0 48 48" className="w-5 h-5" aria-hidden="true">
       <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />

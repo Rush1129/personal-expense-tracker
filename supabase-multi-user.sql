@@ -63,6 +63,7 @@ alter table public.transactions alter column user_id set not null;
 create index if not exists idx_transactions_user_date on public.transactions (user_id, date desc);
 
 -- 3. Each account sees and changes only its own entries
+alter table public.transactions enable row level security;
 drop policy if exists "Allow all for anon" on public.transactions;
 drop policy if exists "Own entries" on public.transactions;
 create policy "Own entries" on public.transactions

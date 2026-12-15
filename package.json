@@ -8,6 +8,7 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
+    "test:drive": "node --test scripts/test-drive.mjs",
     "test:voice": "node scripts/test-voice-parser.mjs"
   },
   "dependencies": {

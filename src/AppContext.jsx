@@ -1,15 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import {
-  getAllTransactions,
-  getCachedTransactions,
-  addTransaction as dbAdd,
-  updateTransaction as dbUpdate,
-  deleteTransaction as dbDelete,
-  restoreTransaction as dbRestore,
-  hasPendingChanges,
-  countPendingChanges,
-  getSyncError,
-} from './db';
+import * as original from './db';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 
 const AppContext = createContext(null);
@@ -30,8 +20,31 @@ function syncProblem(message) {
 }
 
 // `user` and `onSignOut` come from AuthGate; both are null in offline-only mode
-export function AppProvider({ children, user = null, onSignOut = null }) {
+export function AppProvider({ children, user = null, onSignOut = null, drive = null, switchToDrive }) {
+  const db = drive ?? original;
   const [transactions, setTransactions] = useState([]);
+  const [driveStatus, setDriveStatus] = useState(() => drive?.status());
+  useEffect(() => {
+    if (!drive) return;
+    const update = () => {
+      setDriveStatus(drive.status());
+      drive.getCachedTransactions().then(setTransactions);
+    };
+    const unsubscribe = drive.subscribe(update);
+    const retry = () => {
+      if (!document.hidden && navigator.onLine && drive.status().connected) drive.getAllTransactions();
+      else update();
+    };
+    const interval = setInterval(retry, 120000);
+    window.addEventListener('online', retry);
+    document.addEventListener('visibilitychange', retry);
+    return () => {
+      unsubscribe();
+      clearInterval(interval);
+      window.removeEventListener('online', retry);
+      document.removeEventListener('visibilitychange', retry);
+    };
+  }, [drive]);
   const [loading, setLoading] = useState(true);
   const [darkMode, setDarkMode] = useState(() => {
     const stored = localStorage.getItem('spendwise-dark-mode');
@@ -63,22 +76,23 @@ export function AppProvider({ children, user = null, onSignOut = null }) {
   const loadTransactions = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await getAllTransactions();
+      const data = await db.getAllTransactions();
       setTransactions(data);
     } catch (err) {
       console.error('Failed to load transactions:', err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [db]);
 
   // Uploads changes saved on this device now. Resolves to why some are still
   // waiting, or null once everything is in the cloud.
   const syncNow = useCallback(async () => {
-    setTransactions(await getAllTransactions());
-    if (!(await hasPendingChanges())) return null;
-    return syncProblem(getSyncError());
-  }, []);
+    setTransactions(await db.getAllTransactions());
+    if (drive) return drive.getSyncError() || (drive.status().dirty ? 'Changes still waiting for Drive.' : null);
+    if (!(await db.hasPendingChanges())) return null;
+    return syncProblem(db.getSyncError());
+  }, [db, drive]);
 
   // Startup: show what's saved on this device straight away, then swap in the
   // cloud copy when it arrives. Only a device with nothing saved waits for the cloud.
@@ -86,14 +100,14 @@ export function AppProvider({ children, user = null, onSignOut = null }) {
     let cancelled = false;
     (async () => {
       try {
-        const cached = await getCachedTransactions();
+        const cached = await db.getCachedTransactions();
         if (cancelled) return;
-        if (cached.length > 0 || !isSupabaseConfigured) {
+        if (drive || cached.length > 0 || !isSupabaseConfigured) {
           setTransactions(cached);
           setLoading(false);
-          if (!isSupabaseConfigured) return;
+          if (drive ? !drive.status().connected : !isSupabaseConfigured) return;
         }
-        const fresh = await getAllTransactions();
+        const fresh = await db.getAllTransactions();
         if (!cancelled) setTransactions(fresh);
       } catch (err) {
         console.error('Failed to load transactions:', err);
@@ -104,17 +118,17 @@ export function AppProvider({ children, user = null, onSignOut = null }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [db, drive]);
 
   // Changes saved without a connection (or a download that failed) are retried
   // when the connection comes back, the app is reopened, or the sign-in renews
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
+    if (drive || !isSupabaseConfigured) return;
     const retry = async () => {
       if (document.visibilityState === 'hidden') return;
-      if (!getSyncError() && !(await hasPendingChanges())) return;
+      if (!db.getSyncError() && !(await db.hasPendingChanges())) return;
       try {
-        setTransactions(await getAllTransactions());
+        setTransactions(await db.getAllTransactions());
       } catch (err) {
         console.warn('Could not upload offline changes:', err);
       }
@@ -130,7 +144,7 @@ export function AppProvider({ children, user = null, onSignOut = null }) {
       window.removeEventListener('online', retry);
       document.removeEventListener('visibilitychange', retry);
     };
-  }, []);
+  }, [db, drive]);
 
   // Dark mode effect
   useEffect(() => {
@@ -143,29 +157,33 @@ export function AppProvider({ children, user = null, onSignOut = null }) {
   }, [darkMode]);
 
   const addTransaction = useCallback(async (data) => {
-    const newTx = await dbAdd(data);
+    const newTx = await db.addTransaction(data);
+    if (drive) return newTx;
     setTransactions((prev) => [newTx, ...prev].sort((a, b) => new Date(b.date) - new Date(a.date)));
     return newTx;
-  }, []);
+  }, [db, drive]);
 
   const updateTransaction = useCallback(async (id, data) => {
-    const updated = await dbUpdate(id, data);
+    const updated = await db.updateTransaction(id, data);
+    if (drive) return updated;
     setTransactions((prev) =>
       prev.map((t) => (t.id === id ? updated : t)).sort((a, b) => new Date(b.date) - new Date(a.date))
     );
     return updated;
-  }, []);
+  }, [db, drive]);
 
   const deleteTransactionById = useCallback(async (id) => {
-    const deleted = await dbDelete(id);
+    const deleted = await db.deleteTransaction(id);
+    if (drive) return deleted;
     setTransactions((prev) => prev.filter((t) => t.id !== id));
     return deleted;
-  }, []);
+  }, [db, drive]);
 
   const restoreTransaction = useCallback(async (tx) => {
-    await dbRestore(tx);
+    await db.restoreTransaction(tx);
+    if (drive) return;
     setTransactions((prev) => [...prev, tx].sort((a, b) => new Date(b.date) - new Date(a.date)));
-  }, []);
+  }, [db, drive]);
 
   const toggleDarkMode = useCallback(() => {
     setDarkMode((prev) => !prev);
@@ -177,19 +195,23 @@ export function AppProvider({ children, user = null, onSignOut = null }) {
   const signOut = useCallback(
     async ({ force = false } = {}) => {
       if (!onSignOut) return 0;
-      if (!force) {
+      if (drive?.status().dirty && drive.status().connected) await syncNow().catch(() => {});
+      if (!drive && !force) {
         await syncNow().catch(() => {});
-        const left = await countPendingChanges();
+        const left = await db.countPendingChanges();
         if (left > 0) return left;
       }
       await onSignOut();
       return 0;
     },
-    [onSignOut, syncNow]
+    [db, drive, onSignOut, syncNow]
   );
 
   const value = {
     transactions,
+    drive,
+    driveStatus,
+    switchToDrive,
     loading,
     darkMode,
     addTransaction,

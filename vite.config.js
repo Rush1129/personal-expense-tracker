@@ -28,11 +28,11 @@ export default defineConfig(() => ({
         scope: '/',
         start_url: '/',
         categories: ['finance', 'utilities'],
-        // Android lists the installed app in the Share menu, so a bank SMS can be
-        // shared straight in; it arrives as /?text=… (see takeSharedText in App.jsx)
+        // An installed PWA handles the POST locally in share-handler.js.
         share_target: {
-          action: '/',
-          method: 'GET',
+          action: '/share-entry',
+          method: 'POST',
+          enctype: 'application/x-www-form-urlencoded',
           params: { title: 'title', text: 'text', url: 'url' },
         },
         icons: [
@@ -55,6 +55,8 @@ export default defineConfig(() => ({
         ],
       },
       workbox: {
+        navigateFallbackDenylist: [/^\/privacy\.html(?:\?|$)/],
+        importScripts: ['/share-handler.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,ttf}'],
         runtimeCaching: [
           {

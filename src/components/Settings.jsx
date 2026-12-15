@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import { useApp } from '../AppContext';
-import { exportAllData, importAllData } from '../db';
-import { isSupabaseConfigured, checkSupabaseHealth } from '../supabaseClient';
+import { exportAllData, importAllData, readOriginalEntries } from '../db';
+import { isSupabaseConfigured, checkSupabaseHealth, storedSession } from '../supabaseClient';
 import { browserSpeechSupported } from '../voice/useVoiceInput';
 import { LEVEL_NOTES, VOICE_LANGUAGES, getVoiceLanguage } from '../voice/languages';
 import {
@@ -10,14 +10,17 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Segmented, Switch } from './Controls';
+import GoogleConsent from './GoogleConsent';
 
 export default function Settings() {
   const {
     darkMode, toggleDarkMode, refreshTransactions, syncNow, transactions, voiceSettings, updateVoiceSettings,
-    user, signOut,
+    user, signOut, drive, driveStatus, switchToDrive,
   } = useApp();
   const fileInputRef = useRef(null);
   const [importing, setImporting] = useState(false);
+  const [oldBackup, setOldBackup] = useState(null);
+  const [backupSecret, setBackupSecret] = useState('');
   const [testingSupabase, setTestingSupabase] = useState(false);
   const [syncingCloud, setSyncingCloud] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -67,9 +70,39 @@ export default function Settings() {
   };
 
 
+  const handleDriveSync = async () => {
+    setSyncingCloud(true);
+    try {
+      if (drive.status().connected) await drive.getAllTransactions();
+      else await drive.reconnect();
+      const status = drive.status();
+      if (status.error) throw new Error(status.error);
+      toast.success(status.dirty ? 'Saved locally. Upload pending.' : 'Drive synced');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setSyncingCloud(false);
+    }
+  };
+
+  const copyOriginal = async () => {
+    setImporting(true);
+    try {
+      const rows = await readOriginalEntries(user.email);
+      if (!rows.length) return toast('No original entries found.');
+      if (!window.confirm(`Copy ${rows.length} entries for ${user.email} into this encrypted vault? Existing IDs will be skipped. The originals stay in Supabase.`)) return;
+      const count = await drive.importAllData(JSON.stringify({ version: 1, transactions: rows }));
+      toast.success(`Copied ${count} entries. Check Drive sync before switching devices.`);
+    } catch (err) {
+      toast.error(err.message, { duration: 6000 });
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const handleExportData = async () => {
     try {
-      const data = await exportAllData();
+      const data = drive ? await drive.exportAllData() : await exportAllData();
       const blob = new Blob([data], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -91,6 +124,18 @@ export default function Settings() {
     setImporting(true);
     try {
       const text = await file.text();
+      if (drive) {
+        const backup = JSON.parse(text);
+        if (backup.header && backup.header.id !== drive.vaultId) {
+          setOldBackup(text);
+          return;
+        }
+        if (!window.confirm('Add missing entries from this backup? Existing entries will be kept. Deleted entries in the backup may be restored.')) return;
+        const added = await drive.importAllData(text);
+        toast.success(`Added ${added} entries`);
+        return;
+      }
+      if (!window.confirm('Replace the original account’s entries with this backup?')) return;
       const count = await importAllData(text);
       await refreshTransactions();
       toast.success(`Restored ${count} transactions!`);
@@ -132,8 +177,9 @@ export default function Settings() {
           <button onClick={handleSignOut} disabled={signingOut} className={rowButton}>
             <RowIcon icon={LogOut} />
             <RowText
-              title={unsent > 0 ? 'Sign out anyway' : 'Sign out'}
+              title={drive ? 'Lock and sign out' : unsent > 0 ? 'Sign out anyway' : 'Sign out'}
               sub={
+                drive ? 'The encrypted copy stays on this device, including any changes waiting for upload.' :
                 signingOut
                   ? 'Uploading your entries first…'
                   : unsent > 0
@@ -258,7 +304,43 @@ export default function Settings() {
         </button>
       </Group>
 
-      {/* Cloud & Supabase */}
+      {drive ? (
+        <Group title="Encrypted storage">
+          <div className={row}>
+            <RowIcon icon={Shield} tone="income" />
+            <RowText title="Google Drive" sub={driveStatus.error ||
+              (driveStatus.dirty ? 'Encrypted on this device. Upload pending.' :
+                driveStatus.connected ? 'End-to-end encrypted · App data folder' : 'Offline copy unlocked. Connect to check for changes.')} />
+          </div>
+          <Divider />
+          {driveStatus.connected ? (
+            <button onClick={handleDriveSync} disabled={syncingCloud || driveStatus.syncing} className={rowButton}>
+              <RowIcon icon={RefreshCw} spin={syncingCloud || driveStatus.syncing} />
+              <RowText title="Sync now" sub="Send local changes and check your other devices" />
+              <Chevron />
+            </button>
+          ) : (
+            <GoogleConsent onContinue={handleDriveSync} disabled={syncingCloud || driveStatus.syncing} className={rowButton}>
+              <RowIcon icon={RefreshCw} spin={syncingCloud} />
+              <RowText title="Connect Google Drive" sub="Send local changes and check your other devices" />
+              <Chevron />
+            </GoogleConsent>
+          )}
+          {isSupabaseConfigured && (
+            <>
+              <Divider />
+              <button onClick={copyOriginal} disabled={importing || driveStatus.syncing} className={rowButton}>
+                <RowIcon icon={Database} />
+                <RowText title="Copy original Supabase entries" sub={storedSession() ?
+                  'Copy from a signed-in account with the same email. Originals are kept.' :
+                  'Sign in through the original login first, or restore a JSON backup below.'} />
+                <Chevron />
+              </button>
+            </>
+          )}
+        </Group>
+      ) : (
+      <>
       <Group title="Cloud database">
         <div className={row}>
           <RowIcon icon={isSupabaseConfigured ? CloudCheck : Cloud} tone={isSupabaseConfigured ? 'income' : undefined} />
@@ -304,25 +386,57 @@ export default function Settings() {
         )}
       </Group>
 
+      {switchToDrive && (
+        <button onClick={() => { toast.remove(); switchToDrive(); }} className="card p-4 text-left rounded-[22px]">
+          <RowText title="Switch to encrypted Google Drive" sub={user ?
+            'This login stays active so you can copy your entries in Drive settings. Sign out here separately on shared devices.' :
+            'Back up your original data first, then restore the JSON file in Drive mode.'} />
+        </button>
+      )}
+      </>
+      )}
+
       {/* Data management */}
       <Group title="Data">
         <div className={row}>
           <RowIcon icon={Database} />
-          <RowText title="Total entries" sub={isSupabaseConfigured ? 'Cloud synced' : 'Stored locally'} />
+          <RowText title="Total entries" sub={drive ? 'In this vault' : isSupabaseConfigured ? 'Cloud synced' : 'Stored locally'} />
           <span className="shrink-0 text-[17px] font-semibold tabular-nums">{transactions.length}</span>
         </div>
         <Divider />
         <button onClick={handleExportData} className={rowButton}>
           <RowIcon icon={Download} />
-          <RowText title="Back up data" sub="Export all data as a JSON file" />
+          <RowText title="Back up data" sub={drive ? 'Download encrypted JSON for this Google account' : 'Export all data as a JSON file'} />
           <Chevron />
         </button>
         <Divider />
         <button onClick={() => fileInputRef.current?.click()} disabled={importing} className={rowButton}>
           <RowIcon icon={Upload} />
-          <RowText title={importing ? 'Importing...' : 'Restore backup'} sub="Import from a JSON backup file" />
+          <RowText title={importing ? 'Importing...' : 'Restore backup'} sub={drive ? 'Add missing entries from encrypted or original JSON' : 'Import from a JSON backup file'} />
           <Chevron />
         </button>
+        {oldBackup && (
+          <form className="p-4 flex flex-col gap-3" onSubmit={async (event) => {
+            event.preventDefault();
+            setImporting(true);
+            try {
+              const added = await drive.importAllData(oldBackup, backupSecret);
+              toast.success(`Added ${added} entries`);
+              setOldBackup(null);
+            } catch (err) {
+              toast.error(err.message);
+            } finally {
+              setBackupSecret('');
+              setImporting(false);
+            }
+          }}>
+            <label className="text-sm" htmlFor="old-vault">Enter the old passphrase or recovery code for this account to add missing entries.</label>
+            <input className="rounded-xl border border-line bg-bg p-3" id="old-vault" type="password" required
+              value={backupSecret} onChange={(e) => setBackupSecret(e.target.value)} />
+            <button disabled={importing} className="font-semibold">Unlock and import</button>
+            <button type="button" onClick={() => { setBackupSecret(''); setOldBackup(null); }}>Cancel</button>
+          </form>
+        )}
         <input
           ref={fileInputRef}
           type="file"
@@ -339,17 +453,17 @@ export default function Settings() {
           <RowText title="Install as app" sub='Use "Add to Home Screen" in your browser menu for the best experience' />
         </div>
         <Divider />
-        <div className={row}>
+        <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className={rowButton}>
           <RowIcon icon={Shield} />
           <RowText
-            title="Privacy"
+            title="Privacy policy"
             sub={`${
-              isSupabaseConfigured
-                ? 'Entries are stored on this device and in the cloud, where only your account can see them.'
-                : 'All data is stored locally on your device. Nothing is sent to any server.'
-            } Voice in on-device mode never leaves your phone.`}
+              drive ? 'Drive and local vault entries are encrypted. Original copies, PDF and Excel exports are not protected by this vault.' :
+              isSupabaseConfigured ? 'Supabase administrators can read the original entries.' : 'Entries are stored on this device.'
+            } Browser speech may send audio to a speech service. On-device voice stays local.`}
           />
-        </div>
+          <Chevron />
+        </a>
       </Group>
     </div>
   );

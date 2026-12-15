@@ -1,4 +1,5 @@
 import Dexie from 'dexie';
+import { readAccountRows } from './readAccountRows';
 import { v4 as uuidv4 } from 'uuid';
 import { supabase, isSupabaseConfigured, storedSession } from './supabaseClient';
 
@@ -221,17 +222,44 @@ export function getAllTransactions() {
   return refreshing;
 }
 
+function allCloudRows(userId) {
+  return readAccountRows(supabase, userId, () => storedSession()?.user.id);
+}
+
+// A read-only migration. Only the verified owner may copy a Supabase account.
+// Keep this device's unsent changes, without uploading or deleting the originals.
+export async function readOriginalEntries(email) {
+  if (!supabase) throw new Error('Use a JSON backup from the original offline app.');
+  const { data, error } = await supabase.auth.getUser();
+  const user = data?.user;
+  if (error || !user || !user.email || user.email.toLowerCase() !== email?.toLowerCase()) {
+    throw new Error('Sign in to the original Supabase account with this email first, or import a JSON backup.');
+  }
+  const rows = await allCloudRows(user.id);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const name = accountDbName(user.id);
+  if (await Dexie.exists(name)) {
+    const source = openDb(name);
+    try {
+      for (const row of await source.transactions.toArray()) {
+        if (!row.pending || (row.user_id && row.user_id !== user.id)) continue;
+        if (row.pending === 'delete') byId.delete(row.id);
+        else byId.set(row.id, withoutPending(row));
+      }
+    } finally {
+      source.close();
+    }
+  }
+  return [...byId.values()];
+}
+
 async function refreshFromCloud() {
   const touched = new Set();
   touchedDuringRefresh = touched;
   lastSyncError = null;
   try {
     if (!(await cloudReady())) throw notReadyError();
-    const { data, error } = await supabase
-      .from('transactions')
-      .select('*')
-      .order('date', { ascending: false });
-    if (error) throw error;
+    const data = await allCloudRows(storedSession()?.user.id);
 
     // An empty cloud (a new Supabase project, say) gets everything saved on
     // this device. Checked before uploading pending changes: once those are up
@@ -443,12 +471,7 @@ export async function exportAllData() {
       // Without a live sign-in the cloud would look empty, so use this device's copy
       if (!(await cloudReady())) throw notReadyError();
       await syncPending();
-      const { data, error } = await supabase
-        .from('transactions')
-        .select('*')
-        .order('date', { ascending: false });
-      if (error) throw error;
-      transactions = data;
+      transactions = await readOriginalEntries(storedSession()?.user.email);
     } catch (err) {
       console.warn('Supabase export failed, exporting from IndexedDB:', err.message);
       transactions = (await localTransactions()).map(withoutPending);

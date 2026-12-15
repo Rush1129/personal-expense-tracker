@@ -30,13 +30,15 @@ function prefetchScreens() {
 // Text shared into the app from Android's Share menu (share_target in vite.config.js).
 // Read once at startup; the query string is removed so a reload doesn't add it again.
 function takeSharedText() {
-  const params = new URLSearchParams(window.location.search);
+  // Existing installations may still have the older GET manifest.
+  const { hash, search } = window.location;
+  const params = new URLSearchParams(hash.startsWith('#share?') ? hash.slice('#share?'.length) : search);
   if (!['title', 'text', 'url'].some((key) => params.has(key))) return '';
   window.history.replaceState(window.history.state, '', window.location.pathname);
   const text = [params.get('text'), params.get('url')].filter(Boolean).join(' ').trim();
   return text || (params.get('title') || '').trim();
 }
-const sharedOnLaunch = takeSharedText();
+let sharedOnLaunch = takeSharedText();
 
 function greeting(hour) {
   if (hour < 12) return 'Good morning';
@@ -45,11 +47,13 @@ function greeting(hour) {
 }
 
 export default function App() {
-  const { transactions, loading, syncNow } = useApp();
+  const { transactions, loading, syncNow, drive, driveStatus } = useApp();
   const [activeTab, setActiveTab] = useState('home');
   const [showForm, setShowForm] = useState(false);
   const [showVoice, setShowVoice] = useState(!!sharedOnLaunch);
   const [sharedText, setSharedText] = useState(sharedOnLaunch);
+  // Do not reopen a previous user's shared SMS after an account switch.
+  useEffect(() => { sharedOnLaunch = ''; }, []);
   const [editTx, setEditTx] = useState(null);
   const [prefill, setPrefill] = useState(null);
 
@@ -199,7 +203,15 @@ export default function App() {
             </h1>
           )}
 
-          {activeTab === 'home' && isSupabaseConfigured && (
+          {activeTab === 'home' && drive && (
+            <button onClick={() => setActiveTab('settings')} className="card flex items-center gap-1.5 px-2.5 h-8 text-xs font-semibold rounded-full">
+              {driveStatus.syncing ? <RefreshCw size={14} className="animate-spin" /> :
+                driveStatus.error || !driveStatus.connected || driveStatus.dirty ? <CloudOff size={14} /> : <CloudCheck size={14} />}
+              {driveStatus.syncing ? 'Syncing…' : !driveStatus.connected ? 'Connect Drive' :
+                driveStatus.error ? 'Sync issue' : driveStatus.dirty ? 'Saved locally' : 'Drive synced'}
+            </button>
+          )}
+          {activeTab === 'home' && !drive && isSupabaseConfigured && (
             unsynced > 0 ? (
               <button
                 type="button"

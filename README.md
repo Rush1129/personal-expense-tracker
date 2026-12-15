@@ -2,6 +2,12 @@
 
 A beautiful, offline-first Progressive Web App for tracking your daily income and expenses. Built with React + Vite, with optional Supabase cloud storage for data persistence across devices.
 
+## Public Google sign-in and encrypted Drive sync
+
+See [Google Drive setup and migration](GOOGLE-DRIVE.md) for the Google Cloud Console steps, recovery instructions and testing. Set `VITE_GOOGLE_CLIENT_ID` to a public Google Web client ID to enable this mode. Keep the original Supabase configuration while copying existing entries. No invite list or Supabase changes are required for Drive users.
+
+The existing SpendWise production domain has its own registered public client ID. Other origins without this setting keep the original offline and Supabase modes. Their local and cloud entries are not encrypted by the Drive vault.
+
 ## Features
 
 - **🎙️ Voice entry** — tap **Speak**, say *"Spent 250 on lunch yesterday at 2 pm"*, and the amount, date, time, description and category are filled in for you. Say several at once (*"Chai 30 and samosa 20"*) and check them as a list. Works in English, Hindi, Marathi, Gujarati, Bengali, Tamil, Telugu, Kannada and Malayalam
@@ -27,7 +33,7 @@ Open [http://localhost:5173](http://localhost:5173). Data is stored in IndexedDB
 
 ---
 
-## Cloud Database Setup (Supabase)
+## Original Cloud Database Setup (Supabase)
 
 To persist data in the cloud and sync across devices:
 
@@ -71,6 +77,8 @@ The app now asks you to sign in, then syncs your entries to Supabase. If the net
 ---
 
 ## Accounts and friends
+
+These instructions apply only to the original private Supabase mode. Never disable email verification for a public password-signup flow.
 
 With Supabase configured, everyone signs in, and each account sees only its own entries. The database enforces this with row-level security, so the anon key in the app bundle reads nothing on its own. Only emails on the invite list (the `allowed_emails` table) can create an account.
 
@@ -245,6 +253,7 @@ Run the parser checks with `npm run test:voice` (English cases included, so chan
             └─────────────┘  └───────────────┘
 ```
 
+- **Drive mode selected?** → The browser encrypts the vault before saving to IndexedDB or the user's private Drive app folder. The original account is a separate data source.
 - **Supabase configured?** → Cloud is source of truth, IndexedDB is cache. Each account signed in on a device gets its own cache (`SpendWiseDB-<user id>`).
 - **Supabase not configured?** → IndexedDB only, no sign-in (works great for single device)
 - **Network error?** → Graceful fallback to IndexedDB
