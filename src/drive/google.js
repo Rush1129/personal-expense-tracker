@@ -90,7 +90,7 @@ export function driveClient(token) {
 
   // Each installation writes only its own snapshot. Concurrent devices never
   // replace each other's files. Their authenticated records merge on download.
-  async function write(device, envelope, previousId) {
+  async function write(device, envelope, previousId, filename = prefix + device + '.json') {
     const content = JSON.stringify(envelope);
     if (previousId) {
       return request(`${uploadUrl}/${encodeURIComponent(previousId)}?uploadType=media&fields=id,version`, {
@@ -98,7 +98,7 @@ export function driveClient(token) {
       });
     }
     const boundary = 'spendwise_' + crypto.randomUUID();
-    const metadata = { name: prefix + device + '.json', parents: ['appDataFolder'] };
+    const metadata = { name: filename, parents: ['appDataFolder'] };
     const body = [
       '--' + boundary, 'Content-Type: application/json; charset=UTF-8', '', JSON.stringify(metadata),
       '--' + boundary, 'Content-Type: application/json', '', content, '--' + boundary + '--', '',
@@ -108,5 +108,28 @@ export function driveClient(token) {
     });
   }
 
-  return { request, valid, list, read, write };
+  function keyName(id) {
+    if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Invalid SpendWise vault ID.');
+    return 'spendwise-key-' + id + '.json';
+  }
+
+  async function readKey(id) {
+    const query = new URLSearchParams({
+      spaces: 'appDataFolder', q: "trashed = false and name = '" + keyName(id) + "'",
+      fields: 'incompleteSearch,files(id)',
+    });
+    const page = await request(filesUrl + '?' + query);
+    if (page.incompleteSearch || !Array.isArray(page.files)) throw new Error('Retry Google sign-in.');
+    if (!page.files.length) return null;
+    const data = await read(page.files[0].id);
+    if (data.id !== id || !data.key) throw new Error('Invalid SpendWise key file.');
+    return data.key;
+  }
+
+  async function saveKey(id, key) {
+    const result = await write(null, { id, key }, null, keyName(id));
+    if (!result?.id) throw new Error('Drive could not save the account key.');
+  }
+
+  return { request, valid, list, read, write, readKey, saveKey };
 }

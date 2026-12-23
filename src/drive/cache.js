@@ -6,6 +6,12 @@ export function openCache(sub) {
   const read = () => db.vault.get('current');
   return {
     read,
+    async deviceKey(header) {
+      const entry = await db.vault.get('device-key');
+      return entry?.id === header.id ? entry.key : null;
+    },
+    forgetKey: () => db.vault.delete('device-key'),
+    rememberKey: ({ header, key }) => db.vault.put({ slot: 'device-key', id: header.id, key }),
     async commit(previous, next) {
       // Encryption happens outside the IDB transaction. Reject stale writes from
       // another tab instead of silently replacing its offline changes.

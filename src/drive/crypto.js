@@ -1,5 +1,4 @@
-// The user's Google account identifies a vault. Only a passphrase or a separate
-// offline recovery code can unwrap its random data key. Neither is persisted.
+// Google-only accounts use a separate random key in Drive. Keep password wrapping for older vaults.
 const utf8 = new TextEncoder();
 const decode = new TextDecoder();
 const random = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -56,14 +55,35 @@ export async function createVault(sub, passphrase) {
   }
 }
 
-export async function unlockVault(sub, header, secret) {
+export async function createGoogleVault(sub) {
+  const header = { version: 1, id: crypto.randomUUID(), google: true };
+  const raw = random(32);
+  try {
+    return { vault: { sub, header, key: await dataKey(raw) }, driveKey: base64(raw) };
+  } finally {
+    raw.fill(0);
+  }
+}
+
+export async function fromDriveKey(sub, header, driveKey) {
+  const raw = bytes(driveKey);
+  try {
+    if (raw.length !== 32) throw new Error('Invalid SpendWise key in Drive.');
+    return { sub, header, key: await dataKey(raw) };
+  } finally {
+    raw.fill(0);
+  }
+}
+
+export async function unlockVault(sub, header, secret, convert = false) {
   if (header?.version !== 1 || !header.id || !header.salt) throw new Error('Unsupported encrypted vault.');
   const kind = /^SW1-[\w-]{43}$/.test(secret) ? 'recovery' : 'password';
   try {
     const key = await wrappingKey(secret, header.salt);
     const raw = new Uint8Array(await open(key, header[kind], context(sub, header.id, kind)));
     try {
-      return { sub, header, key: await dataKey(raw) };
+      const vault = { sub, header, key: await dataKey(raw) };
+      return convert ? { vault, driveKey: base64(raw) } : vault;
     } finally {
       raw.fill(0);
     }

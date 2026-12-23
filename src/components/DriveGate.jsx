@@ -6,7 +6,7 @@ import Logo from './Logo';
 import GoogleConsent from './GoogleConsent';
 import { authorize, loadGoogle } from '../drive/google';
 import { openCache, readCache } from '../drive/cache';
-import { createVault, unlockVault } from '../drive/crypto';
+import { createGoogleVault, fromDriveKey, unlockVault } from '../drive/crypto';
 import { openStore } from '../drive/store';
 import { isSupabaseConfigured } from '../supabaseClient';
 
@@ -39,7 +39,10 @@ export default function DriveGate({ children }) {
     };
     return (
       <AuthGate onBack={back}>
-        {(account) => children({ ...account, switchToDrive: back })}
+        {(account) => children({ ...account, switchToDrive: () => {
+          if (account?.user) sessionStorage.setItem('spendwise-copy-original', '1');
+          back();
+        } })}
       </AuthGate>
     );
   }
@@ -59,12 +62,9 @@ function GoogleVault({ children, onLegacy }) {
   const [last, setLast] = useState(previousUser);
   const [session, setSession] = useState(null);
   const [account, setAccount] = useState(null);
-  const [setup, setSetup] = useState(null);
   const [secret, setSecret] = useState('');
-  const [repeat, setRepeat] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const creating = session && !session.header;
 
   useEffect(() => {
     loadGoogle().catch(() => {});
@@ -73,9 +73,7 @@ function GoogleVault({ children, onLegacy }) {
   const reset = () => {
     setError('');
     setSession(null);
-    setSetup(null);
     setSecret('');
-    setRepeat('');
   };
 
   async function run(fn) {
@@ -103,24 +101,46 @@ function GoogleVault({ children, onLegacy }) {
         if (!remote?.header?.id || !remote.payload) throw new Error('Drive contains an unreadable vault. Setup stopped.');
       }
     }
-    setSession({ user, api, local, remote, header: local?.envelope.header ?? remote?.header });
+    const header = local?.envelope.header ?? remote?.header;
+    const current = { user, api, local, remote, header };
+    if (!header) return enter(current, await createGoogleVault(user.id));
+    if (offline) {
+      const cache = openCache(user.id);
+      try {
+        const key = await cache.deviceKey(header);
+        if (!key) throw new Error('Sign in with Google once to enable offline access.');
+        return enter(current, { vault: { sub: user.id, header, key } });
+      } finally {
+        cache.close();
+      }
+    }
+    const key = await api.readKey(header.id);
+    if (key) return enter(current, { vault: await fromDriveKey(user.id, header, key) });
+    if (header.google) throw new Error('Your Drive key is missing. Keep any signed-in device and its local data intact.');
+    setSession(current);
   }
 
-  async function enter(vault) {
+  async function enter(session, { vault, driveKey }) {
     const { user } = session;
     const cache = openCache(user.id);
     let drive;
     try {
-      if (creating && (await session.api.list()).length) {
+      if (!session.header && (await session.api.list()).length) {
         throw new Error('A vault was just created on another device. Go back and sign in again.');
       }
+      if (!session.header) await session.api.saveKey(vault.header.id, driveKey);
       drive = await openStore({ ...session, vault, cache, connect });
+      // Only convert after authenticating the old snapshot with its original key.
+      if (session.header && driveKey) await session.api.saveKey(vault.header.id, driveKey);
+      await cache.rememberKey(vault);
       localStorage.setItem(remembered, JSON.stringify(user));
     } catch (err) {
+      drive?.close();
       cache.close();
       throw err;
     }
-    const signOut = () => {
+    const signOut = async () => {
+      await cache.forgetKey();
       drive.close();
       toast.remove();
       localStorage.removeItem(remembered);
@@ -129,21 +149,14 @@ function GoogleVault({ children, onLegacy }) {
       reset();
     };
     reset();
+    drive.showImport = !!sessionStorage.getItem('spendwise-copy-original');
+    sessionStorage.removeItem('spendwise-copy-original');
     setAccount({ user, drive, signOut });
   }
 
   function submit(e) {
     e.preventDefault();
-    run(async () => {
-      if (creating) {
-        if (secret !== repeat) throw new Error('The passphrases do not match.');
-        setSetup(await createVault(session.user.id, secret));
-        setSecret('');
-        setRepeat('');
-      } else {
-        await enter(await unlockVault(session.user.id, session.header, secret));
-      }
-    });
+    run(async () => enter(session, await unlockVault(session.user.id, session.header, secret, true)));
   }
 
   if (account) return children(account);
@@ -153,8 +166,7 @@ function GoogleVault({ children, onLegacy }) {
         <Logo size={64} />
         <div>
           <h1 className="text-[28px] font-bold leading-tight tracking-tight">
-            {!session ? 'Welcome to SpendWise' : setup ? 'Save your recovery code' :
-              creating ? 'Protect your expenses' : 'Unlock your expenses'}
+            {!session ? 'Welcome to SpendWise' : 'Connect your existing vault'}
           </h1>
           <p className="mt-2 text-muted text-[15px] break-words">
             {session ? session.user.email : 'Track your money offline and sync encrypted entries to your own Google Drive.'}
@@ -168,7 +180,7 @@ function GoogleVault({ children, onLegacy }) {
             </GoogleConsent>
             {last && (
               <button className={secondary} disabled={busy} onClick={() => run(() => start(true))}>
-                Unlock offline · {last.email}
+                Open offline · {last.email}
               </button>
             )}
             <p className="text-sm text-muted leading-relaxed">
@@ -178,30 +190,18 @@ function GoogleVault({ children, onLegacy }) {
               {isSupabaseConfigured ? 'Open original Supabase login' : 'Open original offline data'}
             </button>
           </>
-        ) : setup ? (
-          <>
-            <p className="text-sm">Store this code separately in a safe place. It can unlock your data if you forget your passphrase. It will only be shown once.</p>
-            <code className="select-all break-all rounded-2xl bg-surface border border-line p-4">{setup.recovery}</code>
-            <button className={primary} disabled={busy} onClick={() => run(() => enter(setup.vault))}>
-              {busy ? 'Opening…' : 'I saved my code · Continue'}
-            </button>
-          </>
         ) : (
           <form onSubmit={submit} className="flex flex-col gap-3">
             <p className="text-sm text-muted">
-              {creating ? 'Choose a separate strong passphrase of at least 12 characters. You will need it or your recovery code on every device. Never enter your Google password here.'
-                : 'Enter your SpendWise passphrase or recovery code. Your key stays on this device.'}
+              This older vault needs its original passphrase or recovery code once. Continuing saves the encryption key in Drive so Google can decrypt your entries. Your original secret stays here.
             </p>
-            <label className="text-sm font-semibold" htmlFor="vault-pass">SpendWise passphrase{!creating && ' or recovery code'}</label>
-            <input className={input} id="vault-pass" type="password" autoComplete={creating ? 'new-password' : 'current-password'}
+            <label className="text-sm font-semibold" htmlFor="vault-pass">Original vault secret</label>
+            <input className={input} id="vault-pass" type="password" autoComplete="current-password"
               value={secret} required onChange={(e) => setSecret(e.target.value)} />
-            {creating && (
-              <input className={input} type="password" autoComplete="new-password" placeholder="Confirm passphrase"
-                aria-label="Confirm passphrase" value={repeat} required onChange={(e) => setRepeat(e.target.value)} />
-            )}
             <button className={primary} disabled={busy}>
-              <LockKeyhole size={18} />{busy ? 'Please wait…' : creating ? 'Create encrypted vault' : 'Unlock'}
+              <LockKeyhole size={18} />{busy ? 'Please wait…' : 'Enable Google-only access'}
             </button>
+            {isSupabaseConfigured && <button type="button" className={secondary} disabled={busy} onClick={onLegacy}>Open original Supabase login</button>}
           </form>
         )}
         {error && <p role="alert" className="text-danger text-sm">{error}</p>}

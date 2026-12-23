@@ -48,7 +48,7 @@ function greeting(hour) {
 
 export default function App() {
   const { transactions, loading, syncNow, drive, driveStatus } = useApp();
-  const [activeTab, setActiveTab] = useState('home');
+  const [activeTab, setActiveTab] = useState(drive?.showImport ? 'settings' : 'home');
   const [showForm, setShowForm] = useState(false);
   const [showVoice, setShowVoice] = useState(!!sharedOnLaunch);
   const [sharedText, setSharedText] = useState(sharedOnLaunch);

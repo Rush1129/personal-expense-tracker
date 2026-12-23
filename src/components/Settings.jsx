@@ -126,7 +126,7 @@ export default function Settings() {
       const text = await file.text();
       if (drive) {
         const backup = JSON.parse(text);
-        if (backup.header && backup.header.id !== drive.vaultId) {
+        if (backup.header && !backup.header.google && backup.header.id !== drive.vaultId) {
           setOldBackup(text);
           return;
         }
@@ -179,7 +179,7 @@ export default function Settings() {
             <RowText
               title={drive ? 'Lock and sign out' : unsent > 0 ? 'Sign out anyway' : 'Sign out'}
               sub={
-                drive ? 'The encrypted copy stays on this device, including any changes waiting for upload.' :
+                drive ? 'Removes offline access. Sign in with Google to reopen pending changes.' :
                 signingOut
                   ? 'Uploading your entries first…'
                   : unsent > 0
@@ -310,7 +310,7 @@ export default function Settings() {
             <RowIcon icon={Shield} tone="income" />
             <RowText title="Google Drive" sub={driveStatus.error ||
               (driveStatus.dirty ? 'Encrypted on this device. Upload pending.' :
-                driveStatus.connected ? 'End-to-end encrypted · App data folder' : 'Offline copy unlocked. Connect to check for changes.')} />
+                driveStatus.connected ? 'Encrypted entries and key stored in Drive' : 'Offline copy unlocked. Connect to check for changes.')} />
           </div>
           <Divider />
           {driveStatus.connected ? (
@@ -332,7 +332,7 @@ export default function Settings() {
               <button onClick={copyOriginal} disabled={importing || driveStatus.syncing} className={rowButton}>
                 <RowIcon icon={Database} />
                 <RowText title="Copy original Supabase entries" sub={storedSession() ?
-                  'Copy from a signed-in account with the same email. Originals are kept.' :
+                  'One-time copy from the same email. Your Supabase entries stay there.' :
                   'Sign in through the original login first, or restore a JSON backup below.'} />
                 <Chevron />
               </button>
@@ -389,7 +389,7 @@ export default function Settings() {
       {switchToDrive && (
         <button onClick={() => { toast.remove(); switchToDrive(); }} className="card p-4 text-left rounded-[22px]">
           <RowText title="Switch to encrypted Google Drive" sub={user ?
-            'This login stays active so you can copy your entries in Drive settings. Sign out here separately on shared devices.' :
+            'Continue with the same Google email, then choose Copy original Supabase entries. Sign out here separately.' :
             'Back up your original data first, then restore the JSON file in Drive mode.'} />
         </button>
       )}
@@ -406,7 +406,7 @@ export default function Settings() {
         <Divider />
         <button onClick={handleExportData} className={rowButton}>
           <RowIcon icon={Download} />
-          <RowText title="Back up data" sub={drive ? 'Download encrypted JSON for this Google account' : 'Export all data as a JSON file'} />
+          <RowText title="Back up data" sub={drive ? 'Encrypted JSON requires your matching Drive key' : 'Export all data as a JSON file'} />
           <Chevron />
         </button>
         <Divider />
@@ -458,7 +458,7 @@ export default function Settings() {
           <RowText
             title="Privacy policy"
             sub={`${
-              drive ? 'Drive and local vault entries are encrypted. Original copies, PDF and Excel exports are not protected by this vault.' :
+              drive ? 'Google Drive stores both the encrypted entries and their key. Anyone using this browser can open offline data until sign-out.' :
               isSupabaseConfigured ? 'Supabase administrators can read the original entries.' : 'Entries are stored on this device.'
             } Browser speech may send audio to a speech service. On-device voice stays local.`}
           />

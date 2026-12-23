@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { readAccountRows } from '../src/readAccountRows.js';
 import assert from 'node:assert/strict';
-import { createVault, decrypt, encrypt, unlockVault } from '../src/drive/crypto.js';
+import { createGoogleVault, fromDriveKey, createVault, decrypt, encrypt, unlockVault } from '../src/drive/crypto.js';
 import { driveClient } from '../src/drive/google.js';
 import { openStore } from '../src/drive/store.js';
 import { edit, merge, visible } from '../src/drive/records.js';
@@ -220,4 +220,18 @@ test('sharing SMS keeps financial details out of request query parameters', asyn
   assert.equal(response.status, 303);
   assert.equal(url.search, '');
   assert.equal(new URLSearchParams(url.hash.slice('#share?'.length)).get('text'), text);
+});
+
+test('Google-only vault opens with its separate Drive key and preserves old vaults', async () => {
+  const setup = await createGoogleVault('sub-A');
+  const envelope = await encrypt(setup.vault, [tx]);
+  assert.ok(!JSON.stringify(envelope).includes(setup.driveKey));
+  const second = await fromDriveKey('sub-A', envelope.header, setup.driveKey);
+  assert.deepEqual(await decrypt(structuredClone(second), envelope), [tx]);
+  assert.equal(second.key.extractable, false);
+  await assert.rejects(decrypt({ ...second, sub: 'sub-B' }, envelope));
+  const old = await encrypt(vault, [tx]);
+  const converted = await unlockVault('sub-A', vault.header, pass, true);
+  assert.notEqual(converted.driveKey, pass);
+  assert.deepEqual(await decrypt(await fromDriveKey('sub-A', old.header, converted.driveKey), old), [tx]);
 });

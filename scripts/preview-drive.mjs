@@ -13,12 +13,19 @@ function fakeGoogle() {
   window.fetch = async (url, opts) => {
     if (typeof url !== 'string' || opts?.headers?.Authorization !== 'Bearer mock') return original(url, opts);
     if (url.includes('/userinfo')) return Response.json({ sub: 'test-123', email: 'test@example.com', email_verified: true });
-    const data = JSON.parse(sessionStorage.getItem('mock-drive') || 'null');
+    const key = localStorage.getItem('mock-key');
+    if (url.includes('/key?alt=media')) return Response.json(JSON.parse(key));
+    if (url.includes('spendwise-key-')) return Response.json({ files: key ? [{ id: 'key' }] : [] });
+    const data = JSON.parse(localStorage.getItem('mock-drive') || 'null');
     if (opts.method === 'POST' || opts.method === 'PATCH') {
       const item = opts.method === 'POST' ? { ...JSON.parse(opts.body.split('\r\n')[3]), id: 'test' } : data.item;
       item.version = String(Number(item.version || 0) + 1);
       const envelope = JSON.parse(opts.method === 'POST' ? opts.body.split('\r\n')[7] : opts.body);
-      sessionStorage.setItem('mock-drive', JSON.stringify({ item, envelope }));
+      if (item.name.startsWith('spendwise-key-')) {
+        localStorage.setItem('mock-key', JSON.stringify(envelope));
+        return Response.json({ id: 'key' });
+      }
+      localStorage.setItem('mock-drive', JSON.stringify({ item, envelope }));
       return Response.json(item);
     }
     if (url.includes('alt=media')) return Response.json(data.envelope);

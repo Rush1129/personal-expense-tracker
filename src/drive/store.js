@@ -1,4 +1,4 @@
-import { decrypt, encrypt, unlockVault } from './crypto.js';
+import { decrypt, encrypt, fromDriveKey, unlockVault } from './crypto.js';
 import { edit, merge, visible, importRows } from './records.js';
 
 // Cache and transport are injected so offline sync can be tested without Google.
@@ -132,8 +132,16 @@ export async function openStore({ vault, cache, local, remote, api, connect }) {
     async importAllData(text, secret) {
       const data = JSON.parse(text);
       if (data.header) {
-        const source = data.header.id === vault.header.id ? vault :
-          await unlockVault(vault.sub, data.header, secret ?? '');
+        let source = vault;
+        if (data.header.id !== vault.header.id) {
+          if (data.header.google) {
+            const key = await api?.readKey(data.header.id);
+            if (!key) throw new Error('Restore requires the original Drive key. Connect the matching Google account.');
+            source = await fromDriveKey(vault.sub, data.header, key);
+          } else {
+            source = await unlockVault(vault.sub, data.header, secret ?? '');
+          }
+        }
         const rows = visible(merge(await decrypt(source, data)));
         return mutate((r) => importRows(r, rows));
       }
