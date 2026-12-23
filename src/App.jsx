@@ -5,10 +5,8 @@ import CategorySplit from './components/CategorySplit';
 import EntryList from './components/EntryList';
 import Logo from './components/Logo';
 import { calculateTotals, getMonthName } from './utils';
-import { isSupabaseConfigured } from './supabaseClient';
 import QuickAdd from './components/QuickAdd';
 import { House, ChartColumn, SlidersHorizontal, SquarePlus, CloudCheck, CloudOff, Mic, RefreshCw } from 'lucide-react';
-import toast from 'react-hot-toast';
 
 // Not needed for the first screen, so they load separately (charts, PDF and Excel
 // export are the bulk of the code). prefetchScreens fetches them once the app is idle.
@@ -47,8 +45,8 @@ function greeting(hour) {
 }
 
 export default function App() {
-  const { transactions, loading, syncNow, drive, driveStatus } = useApp();
-  const [activeTab, setActiveTab] = useState(drive?.showImport ? 'settings' : 'home');
+  const { transactions, loading, driveStatus } = useApp();
+  const [activeTab, setActiveTab] = useState('home');
   const [showForm, setShowForm] = useState(false);
   const [showVoice, setShowVoice] = useState(!!sharedOnLaunch);
   const [sharedText, setSharedText] = useState(sharedOnLaunch);
@@ -83,21 +81,6 @@ export default function App() {
         .reduce((sum, t) => sum + Number(t.amount), 0)
     : 0;
   const period = `${getMonthName(view.month)} ${view.year}`;
-  const unsynced = transactions.filter((t) => t.pending).length;
-  const [syncing, setSyncing] = useState(false);
-
-  // Tapping "not synced" tries the upload now and says why if it still can't
-  const retrySync = async () => {
-    if (syncing) return;
-    setSyncing(true);
-    try {
-      const problem = await syncNow();
-      if (problem) toast.error(problem, { id: 'sync', duration: 5000 });
-      else toast.success('All entries synced', { id: 'sync' });
-    } finally {
-      setSyncing(false);
-    }
-  };
 
   const handleEdit = (tx) => {
     setEditTx(tx);
@@ -203,36 +186,13 @@ export default function App() {
             </h1>
           )}
 
-          {activeTab === 'home' && drive && (
+          {activeTab === 'home' && (
             <button onClick={() => setActiveTab('settings')} className="card flex items-center gap-1.5 px-2.5 h-8 text-xs font-semibold rounded-full">
               {driveStatus.syncing ? <RefreshCw size={14} className="animate-spin" /> :
                 driveStatus.error || !driveStatus.connected || driveStatus.dirty ? <CloudOff size={14} /> : <CloudCheck size={14} />}
               {driveStatus.syncing ? 'Syncing…' : !driveStatus.connected ? 'Connect Drive' :
                 driveStatus.error ? 'Sync issue' : driveStatus.dirty ? 'Saved locally' : 'Drive synced'}
             </button>
-          )}
-          {activeTab === 'home' && !drive && isSupabaseConfigured && (
-            unsynced > 0 ? (
-              <button
-                type="button"
-                onClick={retrySync}
-                disabled={syncing}
-                className="card shrink-0 inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-xs font-semibold text-muted"
-                title="Saved on this device. Tap to upload now."
-              >
-                {syncing ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" strokeWidth={2.2} />
-                ) : (
-                  <CloudOff className="w-3.5 h-3.5" strokeWidth={2.2} />
-                )}
-                {syncing ? 'Syncing…' : `${unsynced} not synced`}
-              </button>
-            ) : (
-              <span className="card shrink-0 inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-xs font-semibold text-income">
-                <CloudCheck className="w-3.5 h-3.5" strokeWidth={2.2} />
-                Synced
-              </span>
-            )
           )}
         </header>
 

@@ -11,9 +11,8 @@ import './index.css';
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <DriveGate>
-      {(account) => (
-        <AppProvider key={account?.user?.id ?? 'local'} user={account?.user} onSignOut={account?.signOut}
-          drive={account?.drive} switchToDrive={account?.switchToDrive}>
+      {({ user, drive, signOut }) => (
+        <AppProvider key={user.id} user={user} drive={drive} onSignOut={signOut}>
           <App />
         </AppProvider>
       )}

@@ -110,9 +110,6 @@ export async function openStore({ vault, cache, local, remote, api, connect }) {
       return () => listeners.delete(fn);
     },
     status: () => ({ dirty: copy.dirty, connected: !!api?.valid(), syncing: !!syncing, error }),
-    getSyncError: () => error,
-    hasPendingChanges: async () => copy.dirty,
-    countPendingChanges: async () => Number(copy.dirty),
     async reconnect() {
       const auth = await connect(vault.sub);
       if (auth.user.id !== vault.sub) throw new Error('Wrong Google account.');

@@ -12,7 +12,6 @@
     "test:voice": "node scripts/test-voice-parser.mjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.115.0",
     "date-fns": "^4.4.0",
     "dexie": "^4.4.5",
     "jspdf": "^4.2.1",
@@ -22,7 +21,6 @@
     "react-hot-toast": "^2.6.0",
     "react-router-dom": "^7.18.3",
     "recharts": "^3.10.1",
-    "uuid": "^14.0.2",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

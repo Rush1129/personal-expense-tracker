@@ -1,12 +1,8 @@
 # SpendWise — Personal Expense Tracker PWA
 
-A beautiful, offline-first Progressive Web App for tracking your daily income and expenses. Built with React + Vite, with optional Supabase cloud storage for data persistence across devices.
+SpendWise is an offline-first React and Vite app for tracking expenses and income. Sign in with Google to sync your entries across devices using your own Google Drive.
 
-## Public Google sign-in and encrypted Drive sync
-
-See [Google Drive setup and migration](GOOGLE-DRIVE.md) for the Google Cloud Console steps, recovery instructions and testing. Set `VITE_GOOGLE_CLIENT_ID` to a public Google Web client ID to enable this mode. Keep the original Supabase configuration while copying existing entries. No invite list or Supabase changes are required for Drive users.
-
-The existing SpendWise production domain has its own registered public client ID. Other origins without this setting keep the original offline and Supabase modes. Their local and cloud entries are not encrypted by the Drive vault.
+See [Google Drive setup](GOOGLE-DRIVE.md) for Google Cloud configuration, sign-in, backups and testing.
 
 ## Features
 
@@ -18,152 +14,24 @@ The existing SpendWise production domain has its own registered public client ID
 - **📥 Export** PDF reports styled like the app, and Excel sheets, for any date range
 - **🌙 Dark Mode** with automatic system preference detection
 - **📱 PWA** — installable on your phone, works offline
-- **💾 Backup/Restore** — export all data as JSON, import it back anytime
-- **☁️ Accounts & cloud sync** — optional, with Supabase: each person signs in (email or Google), sees only their own entries, and syncs across their devices
+- **💾 Backup/Restore** — download encrypted JSON and restore missing entries
+- **☁️ Accounts & cloud sync** — sign in with Google and sync to your private app folder in Drive
 - **🇮🇳 Indian format** — ₹ currency with Indian digit grouping (1,00,000)
 
-## Quick Start (Offline Only)
+## Quick start
+
+For a local preview with simulated Google sign-in and storage, use dummy data only.
 
 ```bash
-npm install
-npm run dev
+npm ci
+node scripts/preview-drive.mjs
 ```
 
-Open [http://localhost:5173](http://localhost:5173). Data is stored in IndexedDB — no setup needed.
-
----
-
-## Original Cloud Database Setup (Supabase)
-
-To persist data in the cloud and sync across devices:
-
-### 1. Create a Supabase Project
-
-1. Go to [supabase.com](https://supabase.com) and create a free account
-2. Create a new project (any region, any password)
-3. Wait for the project to finish provisioning (~2 minutes)
-
-### 2. Create the Database Table
-
-1. In your Supabase dashboard, go to **SQL Editor** → **New Query**
-2. Paste the contents of [`supabase-setup.sql`](supabase-setup.sql), and replace `you@example.com` with the email you'll sign in with
-3. Click **Run**
-4. Set up sign-in as described in [Accounts and friends](#accounts-and-friends)
-
-### 3. Get Your API Keys
-
-1. Go to **Settings** → **API**
-2. Copy the **Project URL** and **anon/public** key
-
-### 4. Configure the App
-
-```bash
-# Copy the template
-cp .env.example .env
-
-# Edit .env and paste your values:
-SUPABASE_URL=https://your-project.supabase.co
-SUPABASE_ANON_KEY=eyJhbG...your-anon-key
-```
-
-### 5. Restart the dev server
-
-```bash
-npm run dev
-```
-
-The app now asks you to sign in, then syncs your entries to Supabase. If the network is unavailable, it falls back to IndexedDB.
-
----
-
-## Accounts and friends
-
-These instructions apply only to the original private Supabase mode. Never disable email verification for a public password-signup flow.
-
-With Supabase configured, everyone signs in, and each account sees only its own entries. The database enforces this with row-level security, so the anon key in the app bundle reads nothing on its own. Only emails on the invite list (the `allowed_emails` table) can create an account.
-
-### Supabase settings (once)
-
-1. **Authentication → Sign In / Providers → Email:** keep it enabled and turn **Confirm email** off. Supabase's built-in email only reaches your own team's addresses, so confirmation emails wouldn't reach friends.
-2. **Authentication → URL Configuration:** set **Site URL** to your deployed address. Add it, plus `http://localhost:5173`, under **Redirect URLs**.
-3. **Google (optional):**
-   - In Google Cloud Console, create an OAuth client of type *Web application* with the redirect URI `https://<your-project>.supabase.co/auth/v1/callback`.
-   - Set the OAuth consent screen to *In production*. Basic email and profile access needs no review.
-   - Paste the client ID and secret into **Authentication → Sign In / Providers → Google**.
-
-### Invite a friend
-
-```sql
-insert into allowed_emails (email) values ('friend@example.com');  -- lowercase
-```
-
-Then send them the app's link. They tap **Create an account** or **Continue with Google**. Any other email gets "This email isn't on the invite list".
-
-### Remove a friend
-
-Delete their row from `allowed_emails`, and their user under **Authentication → Users**. Deleting the user also deletes their entries.
-
-### Reset a friend's password
-
-No email service is connected, so **Forgot password** can't send emails. Set a new password in the SQL Editor and tell them what it is:
-
-```sql
-update auth.users
-set encrypted_password = extensions.crypt('new-password-here', extensions.gen_salt('bf'))
-where email = 'friend@example.com';
-```
-
-To send reset emails instead, connect an email service such as Brevo or Resend under **Authentication → SMTP Settings**.
-
-### Good to know
-
-- **iPhone:** use email + password inside the Home Screen app. Google sign-in can finish in Safari instead and leave the app signed out.
-- **Signing out** uploads what it can first, then removes that account's entries from the device. Settings warns you if some haven't uploaded yet.
-- **Shared phones** are fine: each account keeps its own offline copy.
-
-### Upgrading from the single-user version
-
-1. Do the Supabase settings above.
-2. **Authentication → Users → Add user:** create your own account and tick *Auto Confirm User*.
-3. Put your email in [`supabase-multi-user.sql`](supabase-multi-user.sql) and run it in the SQL Editor. Your existing entries become yours.
-4. Deploy straight away. Until the new version reaches your phone, the old one can't sync. Its new entries wait on the phone and upload after you sign in.
-
----
+For real Drive access, follow the [Google Drive setup guide](GOOGLE-DRIVE.md). Set `VITE_GOOGLE_CLIENT_ID` in `.env.local` to your development Web client ID, register your exact localhost origin and run `npm run dev`.
 
 ## Deployment
 
-### Option A: Vercel (Recommended — Free)
-
-```bash
-npm install -g vercel
-vercel
-```
-
-When prompted, set the environment variables:
-- `SUPABASE_URL` → your Supabase project URL
-- `SUPABASE_ANON_KEY` → your anon key
-
-Or set them in **Vercel Dashboard → Settings → Environment Variables**.
-
-### Option B: Netlify (Free)
-
-```bash
-npm run build
-# Upload the `dist/` folder to Netlify
-```
-
-Set environment variables in **Netlify Dashboard → Site Settings → Build & Deploy → Environment**.
-
-### Option C: GitHub Pages / Any Static Host
-
-```bash
-npm run build
-# Deploy the `dist/` folder
-```
-
-> **Note:** Without Supabase env vars, the app runs in offline-only mode (IndexedDB). This is perfectly fine for personal use on a single device.
-
----
+Run `npm run build` and deploy `dist/` to an HTTPS host. The current production domain has a registered default Google client. For a new domain, register the origin and set the Web client ID before building. Keep the current Google Cloud project to retain access to existing files. Never put a client secret in the frontend.
 
 ## Voice Entry
 
@@ -229,7 +97,7 @@ Run the parser checks with `npm run test:voice` (English cases included, so chan
 | Framework | React 19 + Vite |
 | Styling | Tailwind CSS v4 |
 | Local DB | IndexedDB via Dexie.js |
-| Cloud DB | Supabase (PostgreSQL) |
+| Sign-in and cloud sync | Google Identity Services and Google Drive app data |
 | PDF Export | jsPDF |
 | Excel Export | SheetJS (xlsx) |
 | Charts | Recharts |
@@ -237,27 +105,11 @@ Run the parser checks with `npm run test:voice` (English cases included, so chan
 | PWA | vite-plugin-pwa |
 | Voice | Web Speech API (English + 8 Indian languages), Whisper tiny + MiniLM via transformers.js (on-device) |
 
-## Data Architecture
+## Data storage
 
-```
-┌─────────────┐    ┌─────────────────┐
-│  React App  │───▶│   db.js (CRUD)  │
-└─────────────┘    └────────┬────────┘
-                            │
-                   ┌────────┴────────┐
-                   │                 │
-            ┌──────▼──────┐  ┌───────▼───────┐
-            │  IndexedDB  │  │   Supabase    │
-            │  (offline)  │  │   (cloud)     │
-            │  via Dexie  │  │  PostgreSQL   │
-            └─────────────┘  └───────────────┘
-```
+SpendWise encrypts entries in the browser before saving them in IndexedDB and syncing them to Google Drive. Drive stores the key in a separate file so Google sign-in alone works across devices. Google can decrypt the data.
 
-- **Drive mode selected?** → The browser encrypts the vault before saving to IndexedDB or the user's private Drive app folder. The original account is a separate data source.
-- **Supabase configured?** → Cloud is source of truth, IndexedDB is cache. Each account signed in on a device gets its own cache (`SpendWiseDB-<user id>`).
-- **Supabase not configured?** → IndexedDB only, no sign-in (works great for single device)
-- **Network error?** → Graceful fallback to IndexedDB
-- **Opening the app** shows what's saved on the device right away, then refreshes from Supabase in the background. Charts, PDF and Excel code load only when needed.
+**Open offline** uses the local copy and key. **Sign out** removes that key and the offline shortcut while retaining encrypted changes for the next sign-in. Sync pending changes before clearing site data.
 
 ## Project Structure
 
@@ -266,9 +118,12 @@ src/
 ├── main.jsx           # Entry point
 ├── App.jsx            # Tab navigation, FAB, layout
 ├── AppContext.jsx      # Global state (React Context)
-├── db.js              # Dual-mode database (IndexedDB + Supabase), one cache per account
-├── auth.js            # Sign-in, sign-up, Google, sign-out (Supabase Auth)
-├── supabaseClient.js  # Supabase client (auto-detects env vars)
+├── drive/
+│   ├── google.js      # Sign-in and Google Drive API
+│   ├── crypto.js      # Encryption and decryption
+│   ├── cache.js       # Per-account IndexedDB cache
+│   ├── records.js     # Transaction merges and imports
+│   └── store.js       # Offline edits, sync and backups
 ├── utils.js           # Formatters, categories, helpers
 ├── exportUtils.js     # PDF & Excel export
 ├── index.css          # Tailwind v4 + animations
@@ -281,7 +136,7 @@ src/
 │   ├── aiClient.js            # Promise API for the worker
 │   └── ai.worker.js           # Whisper + MiniLM via transformers.js
 └── components/
-    ├── AuthGate.jsx       # Sign-in screen; opens the signed-in account's data
+    ├── DriveGate.jsx      # Google sign-in and offline access
     ├── SummaryCard.jsx    # Balance card + income/expense pills
     ├── VoiceEntry.jsx     # Voice bottom sheet: listen → review → save
     ├── EntryForm.jsx      # Bottom sheet form (add/edit)

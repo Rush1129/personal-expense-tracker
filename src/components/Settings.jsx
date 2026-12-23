@@ -1,12 +1,10 @@
 import { useState, useRef } from 'react';
 import { useApp } from '../AppContext';
-import { exportAllData, importAllData, readOriginalEntries } from '../db';
-import { isSupabaseConfigured, checkSupabaseHealth, storedSession } from '../supabaseClient';
 import { browserSpeechSupported } from '../voice/useVoiceInput';
 import { LEVEL_NOTES, VOICE_LANGUAGES, getVoiceLanguage } from '../voice/languages';
 import {
-  Moon, Sun, Download, Upload, Shield, ChevronRight, ChevronDown, Database, Smartphone, Cloud, RefreshCw,
-  CheckCircle2, Mic, Sparkles, CloudCheck, LogOut, UserRound, Languages,
+  Moon, Sun, Download, Upload, Shield, ChevronRight, ChevronDown, Database, Smartphone, RefreshCw,
+  Mic, Sparkles, LogOut, UserRound, Languages,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Segmented, Switch } from './Controls';
@@ -14,18 +12,15 @@ import GoogleConsent from './GoogleConsent';
 
 export default function Settings() {
   const {
-    darkMode, toggleDarkMode, refreshTransactions, syncNow, transactions, voiceSettings, updateVoiceSettings,
-    user, signOut, drive, driveStatus, switchToDrive,
+    darkMode, toggleDarkMode, transactions, voiceSettings, updateVoiceSettings,
+    user, signOut, drive, driveStatus,
   } = useApp();
   const fileInputRef = useRef(null);
   const [importing, setImporting] = useState(false);
   const [oldBackup, setOldBackup] = useState(null);
   const [backupSecret, setBackupSecret] = useState('');
-  const [testingSupabase, setTestingSupabase] = useState(false);
   const [syncingCloud, setSyncingCloud] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-  // Changes that would be lost by signing out now; a second tap signs out anyway
-  const [unsent, setUnsent] = useState(0);
   const voiceLang = getVoiceLanguage(voiceSettings.lang);
   const indianLanguage = voiceLang.id !== 'en';
 
@@ -33,42 +28,13 @@ export default function Settings() {
     if (signingOut) return;
     setSigningOut(true);
     try {
-      setUnsent(await signOut({ force: unsent > 0 }));
+      await signOut();
     } catch (err) {
       toast.error(`Couldn't sign out: ${err.message}`);
     } finally {
       setSigningOut(false);
     }
   };
-
-  const handleTestSupabase = async () => {
-    setTestingSupabase(true);
-    try {
-      const res = await checkSupabaseHealth();
-      if (res.ok) {
-        toast.success('Connected to Supabase successfully!');
-      } else {
-        toast.error(`Supabase Error: ${res.error}`);
-      }
-    } catch (err) {
-      toast.error(`Connection failed: ${err.message}`);
-    } finally {
-      setTestingSupabase(false);
-    }
-  };
-
-  // Uploads only what hasn't reached the cloud yet, so entries aren't duplicated
-  const handleSyncToSupabase = async () => {
-    setSyncingCloud(true);
-    try {
-      const problem = await syncNow();
-      if (problem) toast.error(problem, { id: 'sync', duration: 5000 });
-      else toast.success('All entries synced', { id: 'sync' });
-    } finally {
-      setSyncingCloud(false);
-    }
-  };
-
 
   const handleDriveSync = async () => {
     setSyncingCloud(true);
@@ -85,24 +51,9 @@ export default function Settings() {
     }
   };
 
-  const copyOriginal = async () => {
-    setImporting(true);
-    try {
-      const rows = await readOriginalEntries(user.email);
-      if (!rows.length) return toast('No original entries found.');
-      if (!window.confirm(`Copy ${rows.length} entries for ${user.email} into this encrypted vault? Existing IDs will be skipped. The originals stay in Supabase.`)) return;
-      const count = await drive.importAllData(JSON.stringify({ version: 1, transactions: rows }));
-      toast.success(`Copied ${count} entries. Check Drive sync before switching devices.`);
-    } catch (err) {
-      toast.error(err.message, { duration: 6000 });
-    } finally {
-      setImporting(false);
-    }
-  };
-
   const handleExportData = async () => {
     try {
-      const data = drive ? await drive.exportAllData() : await exportAllData();
+      const data = await drive.exportAllData();
       const blob = new Blob([data], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -124,21 +75,14 @@ export default function Settings() {
     setImporting(true);
     try {
       const text = await file.text();
-      if (drive) {
-        const backup = JSON.parse(text);
-        if (backup.header && !backup.header.google && backup.header.id !== drive.vaultId) {
-          setOldBackup(text);
-          return;
-        }
-        if (!window.confirm('Add missing entries from this backup? Existing entries will be kept. Deleted entries in the backup may be restored.')) return;
-        const added = await drive.importAllData(text);
-        toast.success(`Added ${added} entries`);
+      const backup = JSON.parse(text);
+      if (backup.header && !backup.header.google && backup.header.id !== drive.vaultId) {
+        setOldBackup(text);
         return;
       }
-      if (!window.confirm('Replace the original account’s entries with this backup?')) return;
-      const count = await importAllData(text);
-      await refreshTransactions();
-      toast.success(`Restored ${count} transactions!`);
+      if (!window.confirm('Add missing entries from this backup? Existing entries will be kept. Deleted entries in the backup may be restored.')) return;
+      const added = await drive.importAllData(text);
+      toast.success(`Added ${added} entries`);
     } catch (err) {
       toast.error('Failed to import: ' + err.message);
       console.error(err);
@@ -147,7 +91,6 @@ export default function Settings() {
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
-
 
   return (
     <div className="flex flex-col gap-5">
@@ -164,33 +107,18 @@ export default function Settings() {
       </div>
 
       {/* Account */}
-      {user && (
-        <Group title="Account">
-          <div className={row}>
-            <RowIcon icon={UserRound} />
-            <RowText
-              title={user.email}
-              sub={user.app_metadata?.provider === 'google' ? 'Signed in with Google' : 'Signed in with email'}
-            />
-          </div>
-          <Divider />
-          <button onClick={handleSignOut} disabled={signingOut} className={rowButton}>
-            <RowIcon icon={LogOut} />
-            <RowText
-              title={drive ? 'Lock and sign out' : unsent > 0 ? 'Sign out anyway' : 'Sign out'}
-              sub={
-                drive ? 'Removes offline access. Sign in with Google to reopen pending changes.' :
-                signingOut
-                  ? 'Uploading your entries first…'
-                  : unsent > 0
-                    ? `${unsent} ${unsent === 1 ? "change hasn't" : "changes haven't"} uploaded yet and will be lost. Tap again to sign out anyway.`
-                    : 'Your entries stay in the cloud and are removed from this device'
-              }
-            />
-            <Chevron />
-          </button>
-        </Group>
-      )}
+      <Group title="Account">
+        <div className={row}>
+          <RowIcon icon={UserRound} />
+          <RowText title={user.email} sub="Signed in with Google" />
+        </div>
+        <Divider />
+        <button onClick={handleSignOut} disabled={signingOut} className={rowButton}>
+          <RowIcon icon={LogOut} />
+          <RowText title="Sign out" sub="Removes offline access. Sign in with Google to reopen pending changes." />
+          <Chevron />
+        </button>
+      </Group>
 
       {/* Appearance */}
       <Group title="Appearance">
@@ -304,115 +232,46 @@ export default function Settings() {
         </button>
       </Group>
 
-      {drive ? (
-        <Group title="Encrypted storage">
-          <div className={row}>
-            <RowIcon icon={Shield} tone="income" />
-            <RowText title="Google Drive" sub={driveStatus.error ||
-              (driveStatus.dirty ? 'Encrypted on this device. Upload pending.' :
-                driveStatus.connected ? 'Encrypted entries and key stored in Drive' : 'Offline copy unlocked. Connect to check for changes.')} />
-          </div>
-          <Divider />
-          {driveStatus.connected ? (
-            <button onClick={handleDriveSync} disabled={syncingCloud || driveStatus.syncing} className={rowButton}>
-              <RowIcon icon={RefreshCw} spin={syncingCloud || driveStatus.syncing} />
-              <RowText title="Sync now" sub="Send local changes and check your other devices" />
-              <Chevron />
-            </button>
-          ) : (
-            <GoogleConsent onContinue={handleDriveSync} disabled={syncingCloud || driveStatus.syncing} className={rowButton}>
-              <RowIcon icon={RefreshCw} spin={syncingCloud} />
-              <RowText title="Connect Google Drive" sub="Send local changes and check your other devices" />
-              <Chevron />
-            </GoogleConsent>
-          )}
-          {isSupabaseConfigured && (
-            <>
-              <Divider />
-              <button onClick={copyOriginal} disabled={importing || driveStatus.syncing} className={rowButton}>
-                <RowIcon icon={Database} />
-                <RowText title="Copy original Supabase entries" sub={storedSession() ?
-                  'One-time copy from the same email. Your Supabase entries stay there.' :
-                  'Sign in through the original login first, or restore a JSON backup below.'} />
-                <Chevron />
-              </button>
-            </>
-          )}
-        </Group>
-      ) : (
-      <>
-      <Group title="Cloud database">
+      <Group title="Encrypted storage">
         <div className={row}>
-          <RowIcon icon={isSupabaseConfigured ? CloudCheck : Cloud} tone={isSupabaseConfigured ? 'income' : undefined} />
-          <RowText
-            title={isSupabaseConfigured ? 'Supabase cloud sync' : 'Local storage only'}
-            sub={
-              isSupabaseConfigured
-                ? 'Your entries sync with your account in the cloud'
-                : 'Configure VITE_SUPABASE_URL in .env to enable cloud sync'
-            }
-          />
-          {isSupabaseConfigured ? (
-            <span className="shrink-0 inline-flex items-center gap-1.5 text-xs font-semibold text-income">
-              <span className="w-2 h-2 rounded-full bg-income animate-pulse" />
-              Live
-            </span>
-          ) : (
-            <span className="shrink-0 text-xs font-semibold text-muted">Offline only</span>
-          )}
+          <RowIcon icon={Shield} tone="income" />
+          <RowText title="Google Drive" sub={driveStatus.error ||
+            (driveStatus.dirty ? 'Encrypted on this device. Upload pending.' :
+              driveStatus.connected ? 'Encrypted entries and key stored in Drive' : 'Offline copy unlocked. Connect to check for changes.')} />
         </div>
-
-        {isSupabaseConfigured && (
-          <>
-            <Divider />
-            <button onClick={handleTestSupabase} disabled={testingSupabase} className={rowButton}>
-              <RowIcon icon={CheckCircle2} spin={testingSupabase} />
-              <RowText
-                title="Test connection"
-                sub={testingSupabase ? 'Checking Supabase connection...' : 'Verify Supabase credentials and database table'}
-              />
-              <Chevron />
-            </button>
-            <Divider />
-            <button onClick={handleSyncToSupabase} disabled={syncingCloud} className={rowButton}>
-              <RowIcon icon={RefreshCw} spin={syncingCloud} />
-              <RowText
-                title="Upload unsynced entries"
-                sub={syncingCloud ? 'Uploading...' : 'Send entries saved only on this device to the cloud'}
-              />
-              <Chevron />
-            </button>
-          </>
+        <Divider />
+        {driveStatus.connected ? (
+          <button onClick={handleDriveSync} disabled={syncingCloud || driveStatus.syncing} className={rowButton}>
+            <RowIcon icon={RefreshCw} spin={syncingCloud || driveStatus.syncing} />
+            <RowText title="Sync now" sub="Send local changes and check your other devices" />
+            <Chevron />
+          </button>
+        ) : (
+          <GoogleConsent onContinue={handleDriveSync} disabled={syncingCloud || driveStatus.syncing} className={rowButton}>
+            <RowIcon icon={RefreshCw} spin={syncingCloud} />
+            <RowText title="Connect Google Drive" sub="Send local changes and check your other devices" />
+            <Chevron />
+          </GoogleConsent>
         )}
       </Group>
-
-      {switchToDrive && (
-        <button onClick={() => { toast.remove(); switchToDrive(); }} className="card p-4 text-left rounded-[22px]">
-          <RowText title="Switch to encrypted Google Drive" sub={user ?
-            'Continue with the same Google email, then choose Copy original Supabase entries. Sign out here separately.' :
-            'Back up your original data first, then restore the JSON file in Drive mode.'} />
-        </button>
-      )}
-      </>
-      )}
 
       {/* Data management */}
       <Group title="Data">
         <div className={row}>
           <RowIcon icon={Database} />
-          <RowText title="Total entries" sub={drive ? 'In this vault' : isSupabaseConfigured ? 'Cloud synced' : 'Stored locally'} />
+          <RowText title="Total entries" sub="In this vault" />
           <span className="shrink-0 text-[17px] font-semibold tabular-nums">{transactions.length}</span>
         </div>
         <Divider />
         <button onClick={handleExportData} className={rowButton}>
           <RowIcon icon={Download} />
-          <RowText title="Back up data" sub={drive ? 'Encrypted JSON requires your matching Drive key' : 'Export all data as a JSON file'} />
+          <RowText title="Back up data" sub="Encrypted JSON requires your matching Drive key" />
           <Chevron />
         </button>
         <Divider />
         <button onClick={() => fileInputRef.current?.click()} disabled={importing} className={rowButton}>
           <RowIcon icon={Upload} />
-          <RowText title={importing ? 'Importing...' : 'Restore backup'} sub={drive ? 'Add missing entries from encrypted or original JSON' : 'Import from a JSON backup file'} />
+          <RowText title={importing ? 'Importing...' : 'Restore backup'} sub="Add missing entries from encrypted or original JSON" />
           <Chevron />
         </button>
         {oldBackup && (
@@ -457,10 +316,7 @@ export default function Settings() {
           <RowIcon icon={Shield} />
           <RowText
             title="Privacy policy"
-            sub={`${
-              drive ? 'Google Drive stores both the encrypted entries and their key. Anyone using this browser can open offline data until sign-out.' :
-              isSupabaseConfigured ? 'Supabase administrators can read the original entries.' : 'Entries are stored on this device.'
-            } Browser speech may send audio to a speech service. On-device voice stays local.`}
+            sub="Google Drive stores both the encrypted entries and their key. Anyone using this browser can open offline data until sign-out. Browser speech may send audio to a speech service. On-device voice stays local."
           />
           <Chevron />
         </a>

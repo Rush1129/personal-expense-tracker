@@ -23,6 +23,7 @@ export function loadGoogle() {
 // Call synchronously from a click. Tokens remain in this closure, never in the
 // cache, URL, or backup. A renewed token must belong to the same Google subject.
 export async function authorize(clientId, expectedSub) {
+  if (!clientId) throw new Error('Google sign-in is unavailable on this site.');
   const oauth = window.google?.accounts?.oauth2;
   if (!oauth) {
     await loadGoogle();
@@ -48,7 +49,7 @@ export async function authorize(clientId, expectedSub) {
   const profile = await api.request('https://openidconnect.googleapis.com/v1/userinfo');
   if (!profile.sub || !profile.email || !profile.email_verified) throw new Error('Google could not verify your email.');
   if (expectedSub && expectedSub !== profile.sub) throw new Error('Choose the same Google account to reconnect.');
-  return { api, user: { id: profile.sub, email: profile.email, app_metadata: { provider: 'google' } } };
+  return { api, user: { id: profile.sub, email: profile.email } };
 }
 
 export function driveClient(token) {

@@ -2,15 +2,10 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "dev-local-only",
+      "name": "dev-simulated-drive",
       "runtimeExecutable": "node",
       "runtimeArgs": [
-        "--import",
-        "data:text/javascript,process.env.SUPABASE_URL='';process.env.SUPABASE_ANON_KEY='';process.env.VITE_SUPABASE_URL='';process.env.VITE_SUPABASE_ANON_KEY='';",
-        "node_modules/vite/bin/vite.js",
-        "--port",
-        "5174",
-        "--strictPort"
+        "scripts/preview-drive.mjs"
       ],
       "port": 5174
     }

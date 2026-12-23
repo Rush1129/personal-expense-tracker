@@ -1,4 +1,4 @@
-// Browser smoke test only. No OAuth, Supabase project or real Drive is used.
+// Browser smoke test only. No OAuth or real Drive is used.
 // Run with node scripts/preview-drive.mjs. This script is outside the app bundle.
 import { createServer } from 'vite';
 
@@ -35,8 +35,10 @@ function fakeGoogle() {
 
 const server = await createServer({
   envDir: false,
+  cacheDir: 'node_modules/.vite-drive-preview',
+  optimizeDeps: { entries: ['src/main.jsx'], holdUntilCrawlEnd: false },
   define: { 'import.meta.env.VITE_GOOGLE_CLIENT_ID': JSON.stringify('mock-client') },
-  server: { host: '127.0.0.1', port: 5193, strictPort: true },
+  server: { host: '127.0.0.1', port: 5174, strictPort: true },
   plugins: [{
     name: 'local-test-only',
     transformIndexHtml() {

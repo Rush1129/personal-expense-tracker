@@ -1,25 +1,25 @@
 # SpendWise • Google Drive setup
 
-Set aside the original Supabase account until the copy has been checked. Drive mode uses Google Identity Services directly. Each person authorizes their own Drive, then unlocks a separate encrypted vault. No public Supabase signup, SQL change, Google secret or backend is required.
+SpendWise uses Google Identity Services for sign-in and syncs each person's entries to a private app folder in their own Drive. Use the same Google Cloud project across releases so existing accounts can still open their files.
 
 ## 1. Find your Google client
 
 1. Open [Google Auth Platform → Clients](https://console.cloud.google.com/auth/clients) using the Google account that manages your current Google login. Choose the project from the top bar.
-2. Look for a **Web application** entry. Open it to see the **Client ID** ending in `.apps.googleusercontent.com`. For a clue about the right project, compare the ID with **Supabase → Authentication → Sign In / Providers → Google → Client IDs**. Never copy the secret into Vite or this repository.
-3. If you can't find a matching Web client, choose **Create client → Web application**. You can leave the existing Supabase client untouched. Keep the same Google Cloud project for future versions of Drive storage. Google scopes the private folder to the app.
-4. Under **Authorized JavaScript origins**, add the exact hosted origin, with no path or trailing slash. The production client for this deployment uses `https://mycashbook-red.vercel.app`. Retain the original Supabase callback. The Drive popup flow needs no additional redirect URI. Follow [Google’s production policy](https://developers.google.com/identity/protocols/oauth2/production-readiness/policy-compliance) and keep local origins in a separate development project. On its development client, register `http://localhost` and `http://localhost:5173` or your actual dev port.
+2. Look for a **Web application** entry. Open it to see the **Client ID** ending in `.apps.googleusercontent.com`. Never copy the secret into Vite or this repository.
+3. If you can't find a matching Web client, choose **Create client → Web application**.
+4. Under **Authorized JavaScript origins**, add the exact hosted origin, with no path or trailing slash. The production client for this deployment uses `https://mycashbook-red.vercel.app`. The Drive popup flow needs no additional redirect URI. Follow [Google’s production policy](https://developers.google.com/identity/protocols/oauth2/production-readiness/policy-compliance) and keep local origins in a separate development project. On its development client, register `http://localhost` and `http://localhost:5173` or your actual dev port.
 
 ## 2. Configure Google Cloud
 
 - Select the same project in [API Library → Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com) and click **Enable**.
-- In [Branding](https://console.cloud.google.com/auth/branding) set the app name, support and developer emails, authorized domain, homepage and privacy policy. Use a public, accurate policy for the deployed app. Explain what happens to existing Supabase data, local storage, voice audio, SMS sharing and exported files. Complete verification if requested by Google.
+- In [Branding](https://console.cloud.google.com/auth/branding) set the app name, support and developer emails, authorized domain, homepage and privacy policy. Use a public, accurate policy for the deployed app. Explain what happens to Drive data, local storage, voice audio, SMS sharing and exported files. Complete verification if requested by Google.
 - Under [Audience](https://console.cloud.google.com/auth/audience) use **External**. Personal projects only allow the creator and need a separate External project. Internal projects limit sign-in to an organization. During **Testing**, add the Google accounts you will test with under **Test users**.
-- In [Data Access](https://console.cloud.google.com/auth/scopes), add the OpenID, email (`https://www.googleapis.com/auth/userinfo.email`) and `https://www.googleapis.com/auth/drive.appdata` scopes. If the Drive scope is missing, check the API is enabled in this project. Keep existing scopes that your original Supabase client needs. SpendWise Drive requests access only to its app folder plus identity.
+- In [Data Access](https://console.cloud.google.com/auth/scopes), add the OpenID, email (`https://www.googleapis.com/auth/userinfo.email`) and `https://www.googleapis.com/auth/drive.appdata` scopes. If the Drive scope is missing, check the API is enabled in this project. SpendWise Drive requests access only to its app folder plus identity.
 - After the tests below pass, go to **Audience → Publish app** and confirm **In production**. Test with a separate account outside the test list. Google Workspace administrators can still restrict access.
 
 [Google client setup](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid) · [Audience and publishing](https://support.google.com/cloud/answer/15549945?hl=en) · [Drive app folder](https://developers.google.com/workspace/drive/api/guides/appdata)
 
-## 3. Enable the feature
+## 3. Configure the web client
 
 The live origin `https://mycashbook-red.vercel.app` uses its registered public Web client ID in `DriveGate.jsx`. The privacy page is `/privacy.html`. Other hosts require their own configuration. For local development add one line to your ignored `.env.local`, replacing the example with the development Web client ID.
 
@@ -27,28 +27,25 @@ The live origin `https://mycashbook-red.vercel.app` uses its registered public W
 VITE_GOOGLE_CLIENT_ID=1234567890-example.apps.googleusercontent.com
 ```
 
-Keep the existing Supabase URL and anon key for migration. Restart `npm run dev`. For another production origin, set the matching Web client ID in the host's build environment and redeploy via HTTPS. The build-time variable overrides the registered origin's default. Other origins without a client ID keep the original login or local-only behavior. To roll back the live deployment, restore a prior build. Drive changes never automatically copy to Supabase.
+Restart `npm run dev`. For another production origin, set the matching Web client ID in the host's build environment and redeploy via HTTPS. The build-time variable overrides the registered origin's default. Google sign-in is disabled on unconfigured origins.
 
-## 4. Copy existing data once
+## 4. Check your account and backups
 
-1. Sync your original account on each old device first. Avoid editing the original account during migration. In **Settings → Back up data**, save a safety copy in a private location. Original JSON files are plaintext. Check the number of transactions and a few older reports.
-2. With Drive enabled, choose **Open original Supabase login** and sign in. Then select **Settings → Switch to encrypted Google Drive** on that same browser. This leaves the original session active so it can be read during migration.
-3. Choose **Continue with Google**, use the same email and grant app-data access. Set up the vault on **one device first**. Google-only access is automatic. For an older vault, enter its original secret once to enable Google-only access.
-4. In **Settings → Copy original Supabase entries**, check the email and count before confirming. It reads your rows in pages and includes pending changes on this browser. The original data stays intact. For offline-only data or a different email, use **Settings → Restore backup** and select the original JSON instead. Existing IDs are skipped. The copy is a one-time migration, not continuous synchronization between services.
-5. Check **Drive synced**, download an encrypted JSON backup and compare totals, transaction count and historical reports on a second device signed in to the same Google account. Check an unrelated Google account has its own empty vault.
-6. Sign out of the original account separately, especially on shared devices. Keep originals until the copy is verified. Their original privacy rules still apply. Drive encryption cannot retroactively protect existing Supabase rows, old caches, old downloads or backups. No original data is deleted by the migration.
+1. Choose **Continue with Google**, select your account and grant access to SpendWise app data. Older encrypted vaults may need their original secret once to enable Google-only access.
+2. Check **Drive synced**. Sign in with the same account on a second device to verify totals and historical reports.
+3. Use **Settings → Back up data** to download an encrypted JSON file. **Restore backup** also accepts older SpendWise JSON files and skips entries with existing IDs. Keep older unencrypted files private.
 
 ## Daily use and boundaries
 
 - The app encrypts transaction snapshots and backups with a random AES-256-GCM key and fresh 96-bit IVs. The data key is stored separately in the same private Drive app folder. Google can decrypt entries. Google-only access gives up end-to-end encryption. Converting an older vault uploads its random data key, never the original password or recovery code.
 - The app downloads Google's identity script. As with any browser app, the code delivered by the website and dependencies must be trusted while unlocked. Google can observe account, file size and timing metadata. Normal PDF and Excel exports remain readable. Browser speech may use an external provider. Use on-device English voice when appropriate.
-- Sign-in tokens stay in memory. Google access expires. **Settings → Connect Google Drive** requests access again for the same account. Anyone using the same browser can open offline data until sign-out. **Lock and sign out** keeps encrypted changes on the device but removes the saved device key and offline shortcut. Never clear browser storage with pending changes.
+- Sign-in tokens stay in memory. Google access expires. **Settings → Connect Google Drive** requests access again for the same account. Anyone using the same browser can open offline data until sign-out. **Sign out** keeps encrypted changes on the device but removes the saved device key and offline shortcut. Never clear browser storage with pending changes.
 - Sync checks occur on startup, after changes, on reconnect, when the app becomes visible and every two minutes while visible and authorized. Each installation updates its own encrypted snapshot. Deletions are retained to prevent stale devices restoring them. Concurrent edits to the same entry resolve by record version then random tie breaker. Keep a backup before editing the same entries offline on multiple devices. Snapshots grow with history. Keep one tab active to avoid stale writes.
-- **Restore backup** in Drive mode adds missing entries and may bring back deleted ones. Encrypted JSON requires the matching Drive key or, for older backups, the original secret. Deleting the Drive key may permanently prevent recovery. Drive's hidden folder is not visible in My Drive. Removing Google Drive app data can remove synced copies.
+- **Restore backup** adds missing entries and may bring back deleted ones. Encrypted JSON requires the matching Drive key or, for older backups, the original secret. Deleting the Drive key may permanently prevent recovery. Drive's hidden folder is not visible in My Drive. Removing Google Drive app data can remove synced copies.
 - For `origin_mismatch`, check the exact protocol, host and port. For `access_denied`, check Audience, test users and granted scopes. For 403, check the Drive API, storage, permissions and Workspace restrictions. If a popup is blocked, allow popups for the site and retry. Use a regular browser if the installed PWA blocks Google popups.
 
 [Google token lifecycle](https://developers.google.com/identity/oauth2/web/guides/use-token-model) · [OWASP key storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html)
 
 ## Developer checks
 
-Run `npm run test:drive`, `npm run test:voice`, `npm run lint` and `npm run build`. For an isolated local simulation, run `node scripts/preview-drive.mjs` and open the printed loopback URL with dummy data only. The mock Google service uses the test tab's session storage. This does not verify real OAuth consent, browser popup policy or Drive permissions.
+Run `npm run test:drive`, `npm run test:voice`, `npm run lint` and `npm run build`. For an isolated local simulation, run `node scripts/preview-drive.mjs` and open the printed loopback URL with dummy data only. The mock Google service uses the test browser's local storage. This does not verify real OAuth consent, browser popup policy or Drive permissions.

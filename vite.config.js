@@ -4,7 +4,6 @@ import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig(() => ({
-  envPrefix: ['VITE_', 'SUPABASE_'],
   // The on-device AI worker uses dynamic import(), which needs ES-module workers
   worker: {
     format: 'es',

@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { readAccountRows } from '../src/readAccountRows.js';
 import assert from 'node:assert/strict';
 import { createGoogleVault, fromDriveKey, createVault, decrypt, encrypt, unlockVault } from '../src/drive/crypto.js';
 import { driveClient } from '../src/drive/google.js';
@@ -75,7 +74,7 @@ test('offline expense, edit, undo, lock, reopen and encrypted backup', async () 
   reopened.close();
 });
 
-test('migration validates all rows, is additive, and handles over 1,000 entries', async () => {
+test('older JSON backup restore validates all rows, is additive, and handles over 1,000 entries', async () => {
   const db = await openStore({ vault, cache: memory() });
   await db.addTransaction(tx);
   const rows = Array.from({ length: 1201 }, (_, id) => ({ ...tx, id, user_id: 'private-user' }));
@@ -189,21 +188,27 @@ test('Drive API uses private app folder, pagination, authenticated media upload 
   assert(requests.every(({ url, options }) => !url.includes('demo-token') && options.headers.Authorization === 'Bearer demo-token'));
 });
 
-test('Supabase migration reads every short page and rejects account changes', async () => {
-  const source = Array.from({ length: 1280 }, (_, id) => ({ id, user_id: 'alice' }));
-  let offset = 0;
-  const client = {
-    from: () => { offset = 0; return client; },
-    select: () => client,
-    eq: (key, id) => { assert.equal(key, 'user_id'); assert.equal(id, 'alice'); return client; },
-    order: () => client, limit: () => client,
-    gt: (key, cursor) => { offset = cursor + 1; return client; },
-    then: (resolve) => resolve({ data: source.slice(offset, offset + 97) }),
-  };
-  assert.deepEqual(await readAccountRows(client, 'alice', () => 'alice'), source);
-  await assert.rejects(readAccountRows(client, 'alice', () => 'bob'), /mismatch/);
-  source[100].user_id = 'bob';
-  await assert.rejects(readAccountRows(client, 'alice', () => 'alice'), /mismatch/);
+test('previously imported entries survive Google-only sign-in, edits and backup restore', async () => {
+  const { vault, driveKey } = await createGoogleVault('sub-A');
+  const api = transport();
+  const first = await openStore({ vault, cache: memory(), api });
+  const backup = JSON.stringify({ version: 1, transactions: [{ ...tx, id: 27 }] });
+  await first.importAllData(backup);
+  await first.getAllTransactions();
+  first.close();
+
+  const remote = await api.read((await api.list())[0].id);
+  const reopened = await fromDriveKey('sub-A', remote.header, driveKey);
+  const next = await openStore({ vault: reopened, cache: memory(), api, remote });
+  const [row] = await next.getCachedTransactions();
+  assert.equal(row.id, 'legacy-27');
+  assert.equal(row.amount, tx.amount);
+  await next.updateTransaction(row.id, { amount: 200 });
+  assert.equal(await next.importAllData(backup), 0);
+  const rows = await next.getAllTransactions();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].amount, 200);
+  next.close();
 });
 
 test('sharing SMS keeps financial details out of request query parameters', async () => {
