@@ -6,7 +6,7 @@ import GoogleConsent from './GoogleConsent';
 import { authorize, loadGoogle } from '../drive/google';
 import { openCache, readCache } from '../drive/cache';
 import { createGoogleVault, fromDriveKey, unlockVault } from '../drive/crypto';
-import { openStore } from '../drive/store';
+import { openStore, resumeStore } from '../drive/store';
 
 // A Web client ID is public. Limit this deployment's default to its registered
 // origin. Other hosts and development builds can supply their own Web client.
@@ -19,18 +19,18 @@ const connect = (sub) => authorize(clientId, sub);
 
 function previousUser() {
   try {
-    return JSON.parse(localStorage.getItem(remembered)) || null;
+    const user = JSON.parse(localStorage.getItem(remembered));
+    return typeof user?.id === 'string' && user.id && typeof user.email === 'string' && user.email ? user : null;
   } catch {
     return null;
   }
 }
 
 const primary = 'w-full min-h-14 px-4 rounded-full bg-ink text-ink-inverse font-semibold flex items-center justify-center gap-3 disabled:opacity-50 press-effect';
-const secondary = 'w-full min-h-12 px-4 rounded-full border border-line bg-surface font-semibold text-sm disabled:opacity-50 press-effect';
 const input = 'w-full h-14 px-4 rounded-2xl border border-line bg-surface text-ink focus:border-ink';
 
 export default function DriveGate({ children }) {
-  const [last, setLast] = useState(previousUser);
+  const [userToRestore, setUserToRestore] = useState(previousUser);
   const [session, setSession] = useState(null);
   const [account, setAccount] = useState(null);
   const [secret, setSecret] = useState('');
@@ -39,7 +39,42 @@ export default function DriveGate({ children }) {
 
   useEffect(() => {
     if (clientId) loadGoogle().catch(() => {});
-  }, []);
+    const user = userToRestore;
+    if (!user) return;
+    let cancelled = false;
+    const cache = openCache(user.id);
+    resumeStore({ sub: user.id, clientId, cache, connect }).then((drive) => {
+      if (!drive || cancelled || previousUser()?.id !== user.id) {
+        cache.close();
+        return;
+      }
+      setAccount({ user, drive, cache });
+    }).catch(() => {
+      cache.close();
+      if (!cancelled) setError('Could not reopen your saved account. Please sign in with Google again.');
+    }).finally(() => {
+      if (!cancelled) setUserToRestore(null);
+    });
+    return () => { cancelled = true; };
+  }, [userToRestore]);
+
+  useEffect(() => {
+    if (!account) return;
+    const checkAccount = () => {
+      if (previousUser()?.id !== account.user.id) {
+        toast.remove();
+        setAccount(null);
+      }
+    };
+    window.addEventListener('storage', checkAccount);
+    window.addEventListener('pageshow', checkAccount);
+    checkAccount();
+    return () => {
+      window.removeEventListener('storage', checkAccount);
+      window.removeEventListener('pageshow', checkAccount);
+      account.drive.close();
+    };
+  }, [account]);
 
   const reset = () => {
     setError('');
@@ -60,10 +95,9 @@ export default function DriveGate({ children }) {
     }
   }
 
-  async function start(offline) {
-    const { user, api } = offline ? { user: last } : await connect();
+  async function start() {
+    const { user, api, access } = await connect();
     const local = await readCache(user.id);
-    if (!api && !local) throw new Error('No local vault found. Connect Google Drive first.');
     let remote;
     if (!local) {
       const files = await api.list();
@@ -73,18 +107,8 @@ export default function DriveGate({ children }) {
       }
     }
     const header = local?.envelope.header ?? remote?.header;
-    const current = { user, api, local, remote, header };
+    const current = { user, api, access, local, remote, header };
     if (!header) return enter(current, await createGoogleVault(user.id));
-    if (offline) {
-      const cache = openCache(user.id);
-      try {
-        const key = await cache.deviceKey(header);
-        if (!key) throw new Error('Sign in with Google once to enable offline access.');
-        return enter(current, { vault: { sub: user.id, header, key } });
-      } finally {
-        cache.close();
-      }
-    }
     const key = await api.readKey(header.id);
     if (key) return enter(current, { vault: await fromDriveKey(user.id, header, key) });
     if (header.google) throw new Error('Your Drive key is missing. Keep any signed-in device and its local data intact.');
@@ -103,24 +127,23 @@ export default function DriveGate({ children }) {
       drive = await openStore({ ...session, vault, cache, connect });
       // Only convert after authenticating the old snapshot with its original key.
       if (session.header && driveKey) await session.api.saveKey(vault.header.id, driveKey);
-      await cache.rememberKey(vault);
+      await cache.rememberKey(vault, session.access);
       localStorage.setItem(remembered, JSON.stringify(user));
     } catch (err) {
       drive?.close();
       cache.close();
       throw err;
     }
-    const signOut = async () => {
-      await cache.forgetKey();
-      drive.close();
-      toast.remove();
-      localStorage.removeItem(remembered);
-      setLast(null);
-      setAccount(null);
-      reset();
-    };
     reset();
-    setAccount({ user, drive, signOut });
+    setAccount({ user, drive, cache });
+  }
+
+  async function signOut() {
+    await account.cache.forgetKey();
+    if (previousUser()?.id === account.user.id) localStorage.removeItem(remembered);
+    toast.remove();
+    setAccount(null);
+    reset();
   }
 
   function submit(e) {
@@ -128,7 +151,13 @@ export default function DriveGate({ children }) {
     run(async () => enter(session, await unlockVault(session.user.id, session.header, secret, true)));
   }
 
-  if (account) return children(account);
+  if (userToRestore) return (
+    <div role="status" className="min-h-dvh flex flex-col items-center justify-center gap-4 bg-bg text-[15px] font-semibold text-muted">
+      <Logo size={64} />
+      SpendWise
+    </div>
+  );
+  if (account) return children({ user: account.user, drive: account.drive, signOut });
   return (
     <div className="min-h-dvh flex items-center bg-bg text-ink px-5 safe-top">
       <main className="mx-auto w-full max-w-sm flex flex-col gap-4 py-12 slide-up">
@@ -144,16 +173,11 @@ export default function DriveGate({ children }) {
         {!session ? (
           <>
             <GoogleConsent className="mt-2 h-14 rounded-full bg-surface border border-line text-base font-semibold flex items-center justify-center gap-3 press-effect disabled:opacity-50"
-              disabled={busy || !clientId} onContinue={() => run(() => start(false))}>
+              disabled={busy || !clientId} onContinue={() => run(start)}>
               <GoogleMark />{busy ? 'Opening…' : 'Continue with Google'}
             </GoogleConsent>
             {!clientId && (
               <p role="alert" className="text-sm text-muted">Google sign-in is unavailable on this site. Configure VITE_GOOGLE_CLIENT_ID for this address.</p>
-            )}
-            {last && (
-              <button className={secondary} disabled={busy} onClick={() => run(() => start(true))}>
-                Open offline · {last.email}
-              </button>
             )}
             <p className="text-sm text-muted leading-relaxed">
               Record spending and income, review monthly reports and export your entries. SpendWise can only access its own folder in Drive.

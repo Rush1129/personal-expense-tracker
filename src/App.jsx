@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef, lazy, Suspense } from 'react';
+import { useState, useMemo, useEffect, useLayoutEffect, useRef, lazy, Suspense } from 'react';
 import { useApp } from './AppContext';
 import SummaryCard from './components/SummaryCard';
 import CategorySplit from './components/CategorySplit';
@@ -117,6 +117,18 @@ export default function App() {
   // button closes the sheet instead of leaving the app. Moving from voice to the
   // full form keeps the same entry.
   const sheetOpen = showForm || showVoice;
+  // Closing a sheet uses history.back(). Don't let the browser put the list
+  // back at the position it had before the new expense was saved.
+  useLayoutEffect(() => {
+    const previous = window.history.scrollRestoration;
+    window.history.scrollRestoration = 'manual';
+    return () => { window.history.scrollRestoration = previous; };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (activeTab !== 'home') window.scrollTo(0, 0);
+  }, [activeTab]);
+
   const closeSheetsRef = useRef(null);
   useEffect(() => {
     closeSheetsRef.current = () => {
@@ -190,7 +202,7 @@ export default function App() {
             <button onClick={() => setActiveTab('settings')} className="card flex items-center gap-1.5 px-2.5 h-8 text-xs font-semibold rounded-full">
               {driveStatus.syncing ? <RefreshCw size={14} className="animate-spin" /> :
                 driveStatus.error || !driveStatus.connected || driveStatus.dirty ? <CloudOff size={14} /> : <CloudCheck size={14} />}
-              {driveStatus.syncing ? 'Syncing…' : !driveStatus.connected ? 'Connect Drive' :
+              {driveStatus.syncing ? 'Syncing…' : !driveStatus.connected ? (driveStatus.dirty ? 'Sync pending' : 'Connect Drive') :
                 driveStatus.error ? 'Sync issue' : driveStatus.dirty ? 'Saved locally' : 'Drive synced'}
             </button>
           )}
@@ -219,7 +231,9 @@ export default function App() {
                 </span>
               </div>
               <EntryList
+                key={period}
                 transactions={monthTx}
+                sheetOpen={sheetOpen}
                 onEdit={handleEdit}
                 emptyTitle={isThisMonth ? 'No entries this month' : `No entries in ${period}`}
                 showHint={isThisMonth}
@@ -245,7 +259,7 @@ export default function App() {
             icon={House}
             label="Home"
             active={activeTab === 'home'}
-            onClick={() => setActiveTab('home')}
+            onClick={() => activeTab === 'home' ? window.scrollTo(0, 0) : setActiveTab('home')}
           />
           <NavButton
             icon={ChartColumn}

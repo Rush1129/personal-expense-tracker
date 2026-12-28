@@ -115,7 +115,7 @@ export default function Settings() {
         <Divider />
         <button onClick={handleSignOut} disabled={signingOut} className={rowButton}>
           <RowIcon icon={LogOut} />
-          <RowText title="Sign out" sub="Removes offline access. Sign in with Google to reopen pending changes." />
+          <RowText title="Sign out" sub="Stops automatic sign-in on this device. Pending changes stay encrypted." />
           <Chevron />
         </button>
       </Group>
@@ -237,7 +237,7 @@ export default function Settings() {
           <RowIcon icon={Shield} tone="income" />
           <RowText title="Google Drive" sub={driveStatus.error ||
             (driveStatus.dirty ? 'Encrypted on this device. Upload pending.' :
-              driveStatus.connected ? 'Encrypted entries and key stored in Drive' : 'Offline copy unlocked. Connect to check for changes.')} />
+              driveStatus.connected ? 'Encrypted entries and key stored in Drive' : 'Your entries are available on this device. Connect to resume sync.')} />
         </div>
         <Divider />
         {driveStatus.connected ? (

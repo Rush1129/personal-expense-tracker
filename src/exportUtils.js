@@ -111,6 +111,7 @@ export async function exportToPDF(transactions, dateRange) {
   const doc = new jsPDF();
   const [icons] = await Promise.all([categoryIconImages(), registerNotoSansFont(doc)]);
 
+  // Keep the original summary order for ties in category totals and biggest expense.
   const list = [...transactions].sort((a, b) => new Date(b.date) - new Date(a.date));
   const { totalIncome, totalExpense, netBalance } = calculateTotals(list);
   const expenses = list.filter((t) => t.type === 'expense');
@@ -361,7 +362,7 @@ export async function exportToPDF(transactions, dateRange) {
     text(fit(`${info.label} · ${formatTime(t.date)}`, textW, 8), LEFT + 17, top + 9.5, { size: 8, color: C.muted });
   };
 
-  for (const group of groupByDate(list)) {
+  for (const group of groupByDate(transactions)) {
     const rows = group.transactions;
     let i = 0;
     let first = true;
@@ -404,7 +405,7 @@ export function exportToExcel(transactions, dateRange) {
   const { totalIncome, totalExpense, netBalance } = calculateTotals(transactions);
 
   const data = [...transactions]
-    .sort((a, b) => new Date(b.date) - new Date(a.date))
+    .sort((a, b) => new Date(a.date) - new Date(b.date))
     .map((t) => ({
       Date: formatDate(t.date),
       Time: formatTime(t.date),

@@ -20,8 +20,7 @@ export function loadGoogle() {
   return loading;
 }
 
-// Call synchronously from a click. Tokens remain in this closure, never in the
-// cache, URL, or backup. A renewed token must belong to the same Google subject.
+// Request new grants only on a click. Reconnecting must use the same account.
 export async function authorize(clientId, expectedSub) {
   if (!clientId) throw new Error('Google sign-in is unavailable on this site.');
   const oauth = window.google?.accounts?.oauth2;
@@ -45,15 +44,47 @@ export async function authorize(clientId, expectedSub) {
     });
     client.requestAccessToken();
   });
-  const api = driveClient(token);
+  const expiresAt = expiry(token);
+  const api = driveClient(token, expiresAt);
   const profile = await api.request('https://openidconnect.googleapis.com/v1/userinfo');
   if (!profile.sub || !profile.email || !profile.email_verified) throw new Error('Google could not verify your email.');
   if (expectedSub && expectedSub !== profile.sub) throw new Error('Choose the same Google account to reconnect.');
-  return { api, user: { id: profile.sub, email: profile.email } };
+  const user = { id: profile.sub, email: profile.email };
+  const access = await protectAccess(clientId, user.id, token.access_token, expiresAt);
+  return { api, user, access };
 }
 
-export function driveClient(token) {
-  let expires = Date.now() + Number(token.expires_in) * 1000 - 30000;
+const expiry = (token) => Date.now() + Number(token.expires_in) * 1000 - 30000;
+const utf8 = new TextEncoder();
+const binding = (clientId, sub, expiresAt) => utf8.encode(JSON.stringify([clientId, sub, expiresAt]));
+
+// Device-only, separate from the vault key that syncs to Drive. Never put a
+// bearer token in localStorage, a transaction snapshot or an exported backup.
+export async function protectAccess(clientId, sub, token, expiresAt) {
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: binding(clientId, sub, expiresAt) }, key, utf8.encode(token)
+  );
+  return { key, iv, ciphertext, expiresAt };
+}
+
+export async function resumeDrive(clientId, sub, access) {
+  if (!clientId || !access || !Number.isFinite(access.expiresAt) || access.expiresAt <= Date.now()) return null;
+  const { key, iv, ciphertext, expiresAt } = access;
+  try {
+    const bytes = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv, additionalData: binding(clientId, sub, expiresAt) }, key, ciphertext
+    );
+    return driveClient({ access_token: new TextDecoder().decode(bytes) }, expiresAt);
+  } catch {
+    // Losing the short-lived authorization must not lock a working local vault.
+    return null;
+  }
+}
+
+export function driveClient(token, expires = expiry(token)) {
+  const expiresAt = expires;
   const valid = () => Date.now() < expires;
   async function request(url, options = {}) {
     if (!valid()) throw new Error('Reconnect Google Drive to sync.');
@@ -132,5 +163,5 @@ export function driveClient(token) {
     if (!result?.id) throw new Error('Drive could not save the account key.');
   }
 
-  return { request, valid, list, read, write, readKey, saveKey };
+  return { request, valid, list, read, write, readKey, saveKey, expiresAt };
 }

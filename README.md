@@ -109,7 +109,7 @@ Run the parser checks with `npm run test:voice` (English cases included, so chan
 
 SpendWise encrypts entries in the browser before saving them in IndexedDB and syncing them to Google Drive. Drive stores the key in a separate file so Google sign-in alone works across devices. Google can decrypt the data.
 
-**Open offline** uses the local copy and key. **Sign out** removes that key and the offline shortcut while retaining encrypted changes for the next sign-in. Sync pending changes before clearing site data.
+The same browser automatically reopens your entries, including offline. **Settings → Connect Google Drive** resumes cloud sync when Google access expires. **Sign out** removes the local keys and saved access while retaining encrypted changes for the next sign-in. Sync pending changes before clearing site data.
 
 ## Project Structure
 

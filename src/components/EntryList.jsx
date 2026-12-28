@@ -1,25 +1,54 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from '../AppContext';
 import { formatINR, formatTime, getCategoryInfo, groupByDate } from '../utils';
 import { Pencil, Trash2, Mic, ChevronDown } from 'lucide-react';
 import toast from 'react-hot-toast';
 import CategoryIcon from './CategoryIcon';
 
+// Leave 16px between a scrolled-to card and the 72px bottom navigation.
+const dockClearance = 'calc(88px + max(env(safe-area-inset-bottom), 16px))';
+
 // Days start collapsed: a summary row (date, count, totals) that expands to its entries
-export default function EntryList({ transactions, onEdit, emptyTitle = 'No entries this month', showHint = true }) {
+export default function EntryList({ transactions, sheetOpen, onEdit, emptyTitle = 'No entries this month', showHint = true }) {
   const { deleteTransaction, restoreTransaction } = useApp();
   const [openId, setOpenId] = useState(null);
   const [openDays, setOpenDays] = useState(() => new Set());
 
   const groups = groupByDate(transactions);
+  const lastCard = useRef(null);
+  const expanding = useRef(null);
+  const previous = useRef(null);
+  const latest = groups.at(-1);
+  const day = latest ? new Date(latest.dateKey).getTime() : null;
+  const count = latest?.transactions.length ?? 0;
 
-  const toggleDay = (key) =>
+  // A new month remounts the list. Only follow additions at its end, so a
+  // sync, an edit or opening an older day won't interrupt reading history.
+  useLayoutEffect(() => {
+    if (sheetOpen) return;
+    const last = previous.current;
+    previous.current = { day, count };
+    if (day === null) return;
+    if (last?.day == null || day > last.day || (day === last.day && count > last.count)) {
+      lastCard.current.scrollIntoView({ block: 'end', behavior: 'instant' });
+    }
+  }, [day, count, sheetOpen]);
+
+  // Reveal the entries under the tapped date without jumping to another day.
+  useLayoutEffect(() => {
+    expanding.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    expanding.current = null;
+  }, [openDays]);
+
+  const toggleDay = (key, card) => {
+    expanding.current = openDays.has(key) ? null : card;
     setOpenDays((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
       return next;
     });
+  };
 
   const handleDelete = async (tx) => {
     setOpenId(null);
@@ -81,13 +110,14 @@ export default function EntryList({ transactions, onEdit, emptyTitle = 'No entri
         return (
           <div
             key={group.dateKey}
+            ref={group === latest ? lastCard : null}
             className="card rounded-[22px] overflow-hidden slide-up"
-            style={{ animationDelay: `${Math.min(gi, 8) * 40}ms` }}
+            style={{ animationDelay: `${Math.min(gi, 8) * 40}ms`, scrollMarginBottom: dockClearance }}
           >
             {/* Day summary */}
             <button
               type="button"
-              onClick={() => toggleDay(group.dateKey)}
+              onClick={(event) => toggleDay(group.dateKey, event.currentTarget.parentElement)}
               aria-expanded={expanded}
               aria-controls={panelId}
               className="w-full flex items-center gap-3 px-3.5 py-3 text-left hover:bg-sunken/60 transition-colors"

@@ -6,12 +6,20 @@ export function openCache(sub) {
   const read = () => db.vault.get('current');
   return {
     read,
-    async deviceKey(header) {
+    async device(header) {
       const entry = await db.vault.get('device-key');
-      return entry?.id === header.id ? entry.key : null;
+      return entry?.id === header.id ? entry : null;
     },
     forgetKey: () => db.vault.delete('device-key'),
-    rememberKey: ({ header, key }) => db.vault.put({ slot: 'device-key', id: header.id, key }),
+    rememberKey: ({ header, key }, access) => db.vault.put({ slot: 'device-key', id: header.id, key, access }),
+    // Update an existing session only. A late reconnect must never undo a sign-out.
+    async updateAccess(id, access, previousExpiry) {
+      await db.transaction('rw', db.vault, async () => {
+        const entry = await db.vault.get('device-key');
+        if (entry?.id !== id || (previousExpiry && previousExpiry !== entry.access?.expiresAt)) return;
+        await db.vault.update('device-key', { access });
+      });
+    },
     async commit(previous, next) {
       // Encryption happens outside the IDB transaction. Reject stale writes from
       // another tab instead of silently replacing its offline changes.

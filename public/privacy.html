@@ -33,11 +33,11 @@
     <main>
       <a class="brand" href="/"><img alt="" src="/favicon.svg" width="44" height="44">SpendWise</a>
       <h1>Privacy policy</h1>
-      <time datetime="2026-12-23">Updated 23 December 2026</time>
+      <time datetime="2026-12-28">Updated 28 December 2026</time>
       <p>SpendWise helps you track income and expenses, review reports and export your records. You sign in with Google and sync entries to your own Google Drive.</p>
       <section>
         <h2>When you connect Google Drive</h2>
-        <p>SpendWise requests your Google account ID and verified email to identify your vault and show which account you are using. The browser remembers them for offline unlock. The Drive access token stays in memory.</p>
+        <p>SpendWise remembers your Google account ID and verified email in this browser to reopen your entries automatically. After you connect Drive, the browser also saves your short-lived Google access token encrypted with a separate device key. SpendWise uses it only until it expires or you sign out. It stays out of backups and synced files.</p>
         <p>SpendWise reads, creates and updates encrypted files inside its private Google Drive app folder to sync your entries across devices. The permission does not give SpendWise access to your other Drive files.</p>
         <p>Your browser encrypts amounts, descriptions, categories, dates and transaction types before storing them locally or sending them to Drive. For Google-only sign-in, SpendWise saves the encryption key in a separate file in the same Drive app folder. Google can decrypt these entries. This is not end-to-end encryption. Google can see file metadata such as size and update times. The app decrypts entries on your device while the vault is unlocked.</p>
         <p><strong>Sign out on shared devices.</strong> This browser saves a local key for offline access. Anyone using this browser can open your entries until you sign out. Older vaults need the original secret once to enable Google-only access. Only the data key is uploaded during conversion.</p>
@@ -57,7 +57,7 @@
         <h2>Managing and removing your data</h2>
         <ol>
           <li>Delete an entry in SpendWise and sync each device. Encrypted deletion markers prevent old copies from restoring removed entries. An offline device can retain an earlier copy until it syncs.</li>
-          <li>To stop syncing, sign out on every device. This removes the local key and remembered Drive account from the current browser but leaves its encrypted local copy. You can revoke access in <a href="https://myaccount.google.com/connections">Google Account connections</a>.</li>
+          <li>To stop syncing, sign out on every device. This removes the saved keys, Drive access token and remembered account from this browser. Encrypted entries remain on the device. You can revoke access in <a href="https://myaccount.google.com/connections">Google Account connections</a>.</li>
           <li>To remove the vault, also delete SpendWise's hidden app data in Google Drive settings under Manage apps and clear this site's browser data on each device. Otherwise copies can remain until you remove them or reconnect and sync. Clearing site data removes unsynced changes too.</li>
           <li>Delete any downloaded copies separately. Removing your Drive data leaves any copies in the previous database and older local caches intact. The app no longer accesses that database. Contact support to request deletion of a previous account.</li>
         </ol>

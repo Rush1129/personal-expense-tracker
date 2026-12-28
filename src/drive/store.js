@@ -1,5 +1,21 @@
 import { decrypt, encrypt, fromDriveKey, unlockVault } from './crypto.js';
 import { edit, merge, visible, importRows } from './records.js';
+import { resumeDrive } from './google.js';
+
+// Restore only an existing device session. Never create a vault, overwrite
+// pending changes or write a remembered key during startup.
+export async function resumeStore({ sub, clientId, cache, connect }) {
+  const local = await cache.read();
+  const header = local?.envelope?.header;
+  if (!header?.id) return null;
+  const device = await cache.device(header);
+  if (!device?.key) return null;
+  const api = await resumeDrive(clientId, sub, device.access);
+  if (!api && device.access) {
+    await cache.updateAccess(header.id, null, device.access.expiresAt).catch(() => {});
+  }
+  return openStore({ vault: { sub, header, key: device.key }, cache, local, api, connect });
+}
 
 // Cache and transport are injected so offline sync can be tested without Google.
 export async function openStore({ vault, cache, local, remote, api, connect }) {
@@ -63,7 +79,14 @@ export async function openStore({ vault, cache, local, remote, api, connect }) {
       incoming.push(await decrypt(vault, envelope));
     }
     await serialize(async () => {
-      if (incoming.length) await persist(merge(records, ...incoming), copy.dirty);
+      if (incoming.length) {
+        const next = merge(records, ...incoming);
+        // merge keeps the order of existing IDs. Reopening another tab with
+        // the same versions shouldn't invalidate the first tab's local copy.
+        const changed = next.length !== records.length ||
+          next.some((r, i) => r.clock !== records[i].clock || r.stamp !== records[i].stamp);
+        if (changed) await persist(next, copy.dirty);
+      }
       for (const file of files) seen.set(file.id, file.version);
     });
 
@@ -90,6 +113,9 @@ export async function openStore({ vault, cache, local, remote, api, connect }) {
     const run = () => locks ? locks.request('SpendWise-' + vault.sub, exchange) : exchange();
     syncing = Promise.resolve().then(run).then(() => { error = ''; }).catch((err) => {
       error = err.message || 'Could not sync Google Drive.';
+      if (api?.expiresAt && !api.valid()) {
+        return cache.updateAccess(vault.header.id, null, api.expiresAt).catch(() => {});
+      }
     }).finally(() => {
       syncing = null;
       notify();
@@ -113,6 +139,8 @@ export async function openStore({ vault, cache, local, remote, api, connect }) {
     async reconnect() {
       const auth = await connect(vault.sub);
       if (auth.user.id !== vault.sub) throw new Error('Wrong Google account.');
+      ensureOpen();
+      if (auth.access) await cache.updateAccess(vault.header.id, auth.access);
       ensureOpen();
       api = auth.api;
       await sync();

@@ -70,10 +70,12 @@ export function getMonthName(month) {
   return months[month];
 }
 
-// Group transactions by date
+// Home and PDF share the same local calendar days, oldest first. Sort a copy
+// so reports and suggestions can keep their own ordering.
 export function groupByDate(transactions) {
   const groups = {};
-  transactions.forEach((t) => {
+  const ordered = [...transactions].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+  ordered.forEach((t) => {
     const key = new Date(t.date).toDateString();
     if (!groups[key]) {
       groups[key] = {
@@ -85,10 +87,7 @@ export function groupByDate(transactions) {
     groups[key].transactions.push(t);
   });
 
-  // Sort groups by date (most recent first)
-  return Object.values(groups).sort(
-    (a, b) => new Date(b.dateKey) - new Date(a.dateKey)
-  );
+  return Object.values(groups);
 }
 
 // Calculate totals
