@@ -55,7 +55,7 @@ export default function App() {
   const [editTx, setEditTx] = useState(null);
   const [prefill, setPrefill] = useState(null);
 
-  // Month shown on Home (defaults to the current one)
+  // Home and Reports share the same month, starting with the current one.
   const now = new Date();
   const [view, setView] = useState({ year: now.getFullYear(), month: now.getMonth() });
   const isThisMonth = view.year === now.getFullYear() && view.month === now.getMonth();
@@ -241,7 +241,7 @@ export default function App() {
         )}
 
         <Suspense fallback={null}>
-          {activeTab === 'reports' && <Reports initialPeriod={view} />}
+          {activeTab === 'reports' && <Reports period={view} onShiftMonth={shiftMonth} />}
           {activeTab === 'settings' && <Settings />}
         </Suspense>
       </div>

@@ -43,11 +43,10 @@ function CustomTooltip({ active, payload, label }) {
   );
 }
 
-export default function Reports({ initialPeriod }) {
+export default function Reports({ period, onShiftMonth }) {
   const { transactions } = useApp();
+  const { month: selectedMonth, year: selectedYear } = period;
   const [mode, setMode] = useState('month'); // 'month' | 'custom'
-  const [selectedMonth, setSelectedMonth] = useState(initialPeriod.month);
-  const [selectedYear, setSelectedYear] = useState(initialPeriod.year);
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
 
@@ -160,24 +159,6 @@ export default function Reports({ initialPeriod }) {
     return data;
   }, [transactions, trendYear, trendMonth]);
 
-  const prevMonth = () => {
-    if (selectedMonth === 0) {
-      setSelectedMonth(11);
-      setSelectedYear((y) => y - 1);
-    } else {
-      setSelectedMonth((m) => m - 1);
-    }
-  };
-
-  const nextMonth = () => {
-    if (selectedMonth === 11) {
-      setSelectedMonth(0);
-      setSelectedYear((y) => y + 1);
-    } else {
-      setSelectedMonth((m) => m + 1);
-    }
-  };
-
   const biggest = expenses.length
     ? expenses.reduce((a, b) => (Number(a.amount) > Number(b.amount) ? a : b))
     : null;
@@ -200,7 +181,7 @@ export default function Reports({ initialPeriod }) {
       {mode === 'month' ? (
         <div className="card rounded-[20px] p-2.5 flex items-center justify-between">
           <button
-            onClick={prevMonth}
+            onClick={() => onShiftMonth(-1)}
             aria-label="Previous month"
             className="w-11 h-11 rounded-[14px] bg-sunken flex items-center justify-center press-effect hover:bg-line transition-colors"
           >
@@ -211,7 +192,7 @@ export default function Reports({ initialPeriod }) {
             <p className="text-xs text-muted">{selectedYear}</p>
           </div>
           <button
-            onClick={nextMonth}
+            onClick={() => onShiftMonth(1)}
             aria-label="Next month"
             className="w-11 h-11 rounded-[14px] bg-sunken flex items-center justify-center press-effect hover:bg-line transition-colors"
           >
