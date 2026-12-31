@@ -43,12 +43,11 @@ function CustomTooltip({ active, payload, label }) {
   );
 }
 
-export default function Reports() {
+export default function Reports({ initialPeriod }) {
   const { transactions } = useApp();
-  const now = new Date();
   const [mode, setMode] = useState('month'); // 'month' | 'custom'
-  const [selectedMonth, setSelectedMonth] = useState(now.getMonth());
-  const [selectedYear, setSelectedYear] = useState(now.getFullYear());
+  const [selectedMonth, setSelectedMonth] = useState(initialPeriod.month);
+  const [selectedYear, setSelectedYear] = useState(initialPeriod.year);
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
 
@@ -139,11 +138,14 @@ export default function Reports() {
     return Object.values(map).sort((a, b) => a.time - b.time);
   }, [filtered, mode, selectedMonth, selectedYear]);
 
-  // Monthly trend (last 6 months)
+  // End the trend at the report month. Custom ranges keep the rolling trend.
+  const now = new Date();
+  const trendYear = mode === 'month' ? selectedYear : now.getFullYear();
+  const trendMonth = mode === 'month' ? selectedMonth : now.getMonth();
   const monthlyTrend = useMemo(() => {
     const data = [];
     for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const d = new Date(trendYear, trendMonth - i, 1);
       const monthTx = transactions.filter((t) => {
         const td = new Date(t.date);
         return td.getFullYear() === d.getFullYear() && td.getMonth() === d.getMonth();
@@ -156,7 +158,7 @@ export default function Reports() {
       });
     }
     return data;
-  }, [transactions]);
+  }, [transactions, trendYear, trendMonth]);
 
   const prevMonth = () => {
     if (selectedMonth === 0) {

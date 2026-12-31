@@ -241,7 +241,7 @@ export default function App() {
         )}
 
         <Suspense fallback={null}>
-          {activeTab === 'reports' && <Reports />}
+          {activeTab === 'reports' && <Reports initialPeriod={view} />}
           {activeTab === 'settings' && <Settings />}
         </Suspense>
       </div>
