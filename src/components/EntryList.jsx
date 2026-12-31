@@ -9,30 +9,13 @@ import CategoryIcon from './CategoryIcon';
 const dockClearance = 'calc(88px + max(env(safe-area-inset-bottom), 16px))';
 
 // Days start collapsed: a summary row (date, count, totals) that expands to its entries
-export default function EntryList({ transactions, sheetOpen, onEdit, emptyTitle = 'No entries this month', showHint = true }) {
+export default function EntryList({ transactions, onEdit, emptyTitle = 'No entries this month', showHint = true }) {
   const { deleteTransaction, restoreTransaction } = useApp();
   const [openId, setOpenId] = useState(null);
   const [openDays, setOpenDays] = useState(() => new Set());
 
   const groups = groupByDate(transactions);
-  const lastCard = useRef(null);
   const expanding = useRef(null);
-  const previous = useRef(null);
-  const latest = groups.at(-1);
-  const day = latest ? new Date(latest.dateKey).getTime() : null;
-  const count = latest?.transactions.length ?? 0;
-
-  // A new month remounts the list. Only follow additions at its end, so a
-  // sync, an edit or opening an older day won't interrupt reading history.
-  useLayoutEffect(() => {
-    if (sheetOpen) return;
-    const last = previous.current;
-    previous.current = { day, count };
-    if (day === null) return;
-    if (last?.day == null || day > last.day || (day === last.day && count > last.count)) {
-      lastCard.current.scrollIntoView({ block: 'end', behavior: 'instant' });
-    }
-  }, [day, count, sheetOpen]);
 
   // Reveal the entries under the tapped date without jumping to another day.
   useLayoutEffect(() => {
@@ -110,7 +93,6 @@ export default function EntryList({ transactions, sheetOpen, onEdit, emptyTitle 
         return (
           <div
             key={group.dateKey}
-            ref={group === latest ? lastCard : null}
             className="card rounded-[22px] overflow-hidden slide-up"
             style={{ animationDelay: `${Math.min(gi, 8) * 40}ms`, scrollMarginBottom: dockClearance }}
           >

@@ -117,8 +117,7 @@ export default function App() {
   // button closes the sheet instead of leaving the app. Moving from voice to the
   // full form keeps the same entry.
   const sheetOpen = showForm || showVoice;
-  // Closing a sheet uses history.back(). Don't let the browser put the list
-  // back at the position it had before the new expense was saved.
+  // Keep browser history from restoring an old scroll position on reload.
   useLayoutEffect(() => {
     const previous = window.history.scrollRestoration;
     window.history.scrollRestoration = 'manual';
@@ -126,8 +125,8 @@ export default function App() {
   }, []);
 
   useLayoutEffect(() => {
-    if (activeTab !== 'home') window.scrollTo(0, 0);
-  }, [activeTab]);
+    window.scrollTo(0, 0);
+  }, [activeTab, period]);
 
   const closeSheetsRef = useRef(null);
   useEffect(() => {
@@ -233,7 +232,6 @@ export default function App() {
               <EntryList
                 key={period}
                 transactions={monthTx}
-                sheetOpen={sheetOpen}
                 onEdit={handleEdit}
                 emptyTitle={isThisMonth ? 'No entries this month' : `No entries in ${period}`}
                 showHint={isThisMonth}
