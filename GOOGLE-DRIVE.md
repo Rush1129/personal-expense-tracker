@@ -7,7 +7,7 @@ SpendWise uses Google Identity Services for sign-in and syncs each person's entr
 1. Open [Google Auth Platform → Clients](https://console.cloud.google.com/auth/clients) using the Google account that manages your current Google login. Choose the project from the top bar.
 2. Look for a **Web application** entry. Open it to see the **Client ID** ending in `.apps.googleusercontent.com`. Never copy the secret into Vite or this repository.
 3. If you can't find a matching Web client, choose **Create client → Web application**.
-4. Under **Authorized JavaScript origins**, add the exact hosted origin, with no path or trailing slash. The production client for this deployment uses `https://mycashbook-red.vercel.app`. The Drive popup flow needs no additional redirect URI. Follow [Google’s production policy](https://developers.google.com/identity/protocols/oauth2/production-readiness/policy-compliance) and keep local origins in a separate development project. On its development client, register `http://localhost` and `http://localhost:5173` or your actual dev port.
+4. Under **Authorized JavaScript origins**, add `https://spendwise-mint.vercel.app` to the existing production Web client, with no path or trailing slash. The Drive popup flow needs no additional redirect URI. Keep the previous origin only while you control it. Follow [Google’s production policy](https://developers.google.com/identity/protocols/oauth2/production-readiness/policy-compliance) and keep local origins in a separate development project. On its development client, register `http://localhost` and `http://localhost:5173` or your actual dev port.
 
 ## 2. Configure Google Cloud
 
@@ -21,13 +21,15 @@ SpendWise uses Google Identity Services for sign-in and syncs each person's entr
 
 ## 3. Configure the web client
 
-The live origin `https://mycashbook-red.vercel.app` uses its registered public Web client ID in `DriveGate.jsx`. The privacy page is `/privacy.html`. Other hosts require their own configuration. For local development add one line to your ignored `.env.local`, replacing the example with the development Web client ID.
+The live origin `https://spendwise-mint.vercel.app` and the previous origin `https://mycashbook-red.vercel.app` share a public Web client ID in `src/drive/clientId.js`. The privacy page is `https://spendwise-mint.vercel.app/privacy.html`. Other hosts require their own configuration. For local development add one line to your ignored `.env.local`, replacing the example with the development Web client ID.
 
 ```dotenv
 VITE_GOOGLE_CLIENT_ID=1234567890-example.apps.googleusercontent.com
 ```
 
 Restart `npm run dev`. For another production origin, set the matching Web client ID in the host's build environment and redeploy via HTTPS. The build-time variable overrides the registered origin's default. Google sign-in is disabled on unconfigured origins.
+
+Before moving domains, sync pending edits on the old site and save a backup before enabling redirects. Each origin has separate browser storage. Sign in once at the new address with the same Google account to load synced entries. If the old site already redirects and edits are missing, keep its browser data intact and restore direct access to the old address to sync those edits.
 
 ## 4. Check your account and backups
 

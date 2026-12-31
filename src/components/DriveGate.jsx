@@ -7,13 +7,9 @@ import { authorize, loadGoogle } from '../drive/google';
 import { openCache, readCache } from '../drive/cache';
 import { createGoogleVault, fromDriveKey, unlockVault } from '../drive/crypto';
 import { openStore, resumeStore } from '../drive/store';
+import { resolveClientId } from '../drive/clientId';
 
-// A Web client ID is public. Limit this deployment's default to its registered
-// origin. Other hosts and development builds can supply their own Web client.
-const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ||
-  (window.location.origin === 'https://mycashbook-red.vercel.app'
-    ? '980508166671-h2te64p50gsqara15oi1tt8v160770k7.apps.googleusercontent.com'
-    : '');
+const clientId = resolveClientId(window.location.origin, import.meta.env.VITE_GOOGLE_CLIENT_ID);
 const remembered = 'spendwise-drive-user';
 const connect = (sub) => authorize(clientId, sub);
 

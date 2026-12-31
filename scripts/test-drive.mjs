@@ -4,6 +4,7 @@ import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import { createGoogleVault, fromDriveKey, createVault, decrypt, encrypt, unlockVault } from '../src/drive/crypto.js';
 import { driveClient, protectAccess, resumeDrive } from '../src/drive/google.js';
+import { resolveClientId } from '../src/drive/clientId.js';
 import { openStore, resumeStore } from '../src/drive/store.js';
 import { groupByDate } from '../src/utils.js';
 import { edit, merge, visible } from '../src/drive/records.js';
@@ -22,6 +23,20 @@ function memory() {
     close() {},
   };
 }
+
+test('SpendWise production domains share a client without enabling other origins', () => {
+  const current = 'https://spendwise-mint.vercel.app';
+  const original = resolveClientId('https://mycashbook-red.vercel.app');
+  assert.match(original, /^980508166671-.*\.apps\.googleusercontent\.com$/);
+  assert.equal(resolveClientId(current), original);
+  assert.equal(resolveClientId(current, '  '), original);
+  assert.equal(resolveClientId(current, ' override '), 'override');
+  assert.equal(resolveClientId('http://localhost:5173', 'dev'), 'dev');
+  for (const origin of ['http://spendwise-mint.vercel.app', current + '.example.org',
+    'https://spendwise-preview.vercel.app', 'http://localhost:5173']) {
+    assert.equal(resolveClientId(origin), '');
+  }
+});
 
 test('calendar days and times are chronological without mutating the input', () => {
   const rows = [
